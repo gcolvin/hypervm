@@ -1,3 +1,5 @@
+#include <stdlib.h>
+#include <stdio.h>
 
 // very simple tracing and error reporting
 //
@@ -10,5 +12,5 @@
 
 // read null or EOF terminated code from standard input
 // return malloced string
-char* readcode();
+extern char* readcode();
 

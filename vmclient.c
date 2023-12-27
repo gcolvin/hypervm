@@ -58,7 +58,7 @@ int vmconnect_inet(const char* address, int port)
     return sockfd;
 }
 
-int vm_fork(int sockfd, int infd, int outfd)
+int vm_fork(int sockfd)
 {
     int sendfd = dup(sockfd);
     char sendbuf[512];
@@ -75,7 +75,7 @@ int vm_fork(int sockfd, int infd, int outfd)
 
         // parent streams stdin to connected VM
         for(;;) {
-            if ((nsend = read(infd, sendbuf, sizeof sendbuf)) < 0)
+            if ((nsend = read(STDIN_FILENO, sendbuf, sizeof sendbuf)) < 0)
                 ERR("sendfd read");
             OK("sendfd read");
             if (nsend == 0)
@@ -84,7 +84,7 @@ int vm_fork(int sockfd, int infd, int outfd)
                 ERR("sendfd write");
             OK("sendfd write");
         }
-        if (shutdown(sendfd, SHUT_WR) == 0 && errno != ENOTC int infd, int outfdONN)
+        if (shutdown(sendfd, SHUT_WR) == 0 && errno != ENOTCONN)
             ERR("sendfd shutdown");
         OK("parent done");
 
@@ -99,7 +99,7 @@ int vm_fork(int sockfd, int infd, int outfd)
             if (nrecv == 0)
                 break;
                 
-            if (write(outfd, recvbuf, nrecv) < nrecv)
+            if (write(STDOUT_FILENO, recvbuf, nrecv) < nrecv)
                 ERR("recvfd write");
             OK("recvfd write");
         }
@@ -110,23 +110,23 @@ int vm_fork(int sockfd, int infd, int outfd)
     return EXIT_SUCCESS;
 }
 
-int vm_client(const char* address, int port, int infd, int outfd)
+int vm_client(const char* address, int port)
 {
     int sockfd;
     if (port == 0)
         sockfd = vmconnect_local(address);
     else
         sockfd = vmconnect_inet(address, port);
-    return vm_fork(sockfd, infd, outfd);
+    return vm_fork(sockfd);
 }
 
 // test client
 int main(int argc, char* argv[])
 {
     if (argc == 2)
-        return vm_client(argv[1], 0, STDIN_FILENO, STDOUT_FILENO);
-    else if (argc == 3), 
-        return vm_client(argv[1], atoi(argv[2]), STDIN_FILENO, STDOUT_FILENO);
+        return vm_client(argv[1], 0);
+    else if (argc == 3)
+        return vm_client(argv[1], atoi(argv[2]));
     else {
         puts("Usage: vmclient address [port] [< input] [> output]\n"
              "   Connects a socket to a hypervm. \n"
@@ -136,3 +136,5 @@ int main(int argc, char* argv[])
         exit(EXIT_FAILURE);
     }
 }
+
+

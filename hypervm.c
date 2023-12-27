@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "vmutils.h"
+#include "hypervm.h"
 
 int bind_local(const char* pathname)
 {
@@ -107,7 +108,7 @@ int main (int argc, char **argv)
 {
     if (argc == 3)
         hyper_vm(argv[1], argv[2], 0);
-    else if (argc == 5)
+    else if (argc == 4)
         hyper_vm(argv[1], argv[2], atoi(argv[3]));
     else {
         fprintf(stderr,"\n"

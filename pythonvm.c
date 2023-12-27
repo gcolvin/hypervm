@@ -1,13 +1,11 @@
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
-#include <stdio.h>
-#include <memory.h>
 #include "vmutils.h"
 
 void pythonvm()
 {
     Py_Initialize();
-    const char* code = readcode();
+    char* code = readcode();
     if (PyRun_SimpleString(code)) {
         free(code);
         ERR("PyRun_AnyFile()");
@@ -17,7 +15,8 @@ void pythonvm()
     OK("pythonvm");
 }
 
-main() {
+int main() {
    pythonvm();
+   return EXIT_SUCCESS;
 }
 
