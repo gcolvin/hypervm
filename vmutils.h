@@ -3,14 +3,12 @@
 
 // very simple tracing and error reporting
 //
-#define ERR(msg) (perror(msg), exit(EXIT_FAILURE))
 #ifdef NDEBUG 
+    #define ERR(msg) exit(EXIT_FAILURE)
     #define OK(msg)
 #else
+    #define ERR(msg) (perror(msg), exit(EXIT_FAILURE))
     #define OK(msg) fprintf(stderr,"\nOK: %s\n",msg)
 #endif
 
-// read null or EOF terminated code from standard input
-// return malloced string
-extern char* readcode();
 

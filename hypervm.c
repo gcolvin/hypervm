@@ -71,7 +71,7 @@ void hyper_vm(const char* command, const char* address, int port)
 
     OK("enter hypervm");
     OK(command);
- 
+
     int sockfd;
     if (port == 0)
        sockfd = bind_local(address);
@@ -88,20 +88,40 @@ void hyper_vm(const char* command, const char* address, int port)
     if (close(sockfd) == -1)
         ERR("close sockfd");
     OK("accept");
-     
-    // addressed socket becomes stdio for command  
-    if (dup2(connfd, STDIN_FILENO) == -1)
-        ERR("dup2 stdin");
-    if (dup2(connfd, STDOUT_FILENO) == -1)
-        ERR("dup2 stdout");
-    if (close(connfd) == -1)
-        ERR("close connfd");
+    
+    // fork off the command as a child process for isolation:
+    //     if the command crashes the hypervm can still attempt a clean failure
 
-   // and away we go
-    execl(command, "hypervm", NULL);
+    int pid = fork();
+    if (pid < 0) {
+        ERR("fork");
+
+    } else if (pid > 0) {
+        OK("parent fork");
+
+        // wait for child
+        if (waitpid(pid, 0, 0) < 0)
+            ERR("waitpid");
+        OK("waitpid");
+
+    } else {  
+        OK("child fork");
+ 
+        // addressed socket becomes stdio for command  
+        if (dup2(connfd, STDIN_FILENO) == -1)
+            ERR("dup2 stdin");
+        if (dup2(connfd, STDOUT_FILENO) == -1)
+            ERR("dup2 stdout");
+        if (close(connfd) == -1)
+            ERR("close connfd");
+        OK("dup stdio");
+ 
+        // and away we go
+        OK(command);
+        execl(command, command, NULL);
         
-    // execl should never return
-    ERR("execl");
+        // execl should never return, but process could terminate
+    }
 }
 
 int main (int argc, char **argv)
@@ -118,7 +138,14 @@ int main (int argc, char **argv)
             "   socket. The socket is addressed by either\n"
             "   * an AF_LOCAL pathname or\n"
             "   * an AF_INET IP address (dotted decimal) and port number.\n"
-            "   Standard input begins with null or EOF terminated code.\n");
+            "\n"
+            "Standard input is a header followed by N lines of code:\n"
+            "\n"
+            "vm: python\n"
+            "n-lines: <integer>\n"
+            "\n"
+            "<N lines of code>\n"
+       );
        exit(EXIT_FAILURE);
     }
 }

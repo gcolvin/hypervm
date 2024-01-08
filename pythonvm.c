@@ -4,19 +4,20 @@
 
 void pythonvm()
 {
-    Py_Initialize();
-    char* code = readcode();
-    if (PyRun_SimpleString(code)) {
-        free(code);
-        ERR("PyRun_AnyFile()");
-    }
-    free(code);
+	const char* fname = "pythonexec.py";
+    FILE *fp = fopen(fname, "r");
+    if (!fp)
+        ERR(fname);
+    OK(fname);
+
+	Py_Initialize();
+    if (PyRun_SimpleFile(fp, fname))
+        ERR("PyRun");
     Py_Finalize();
-    OK("pythonvm");
 }
 
 int main() {
-   pythonvm();
-   return EXIT_SUCCESS;
+    pythonvm();
+    return EXIT_SUCCESS;
 }
 

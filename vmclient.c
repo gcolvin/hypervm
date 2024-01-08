@@ -12,9 +12,9 @@
 #include <string.h>
 #include "vmutils.h"
 
+// create a socket and connect it to a local listener
 int vmconnect_local(const char* pathname)
 {
-    // create a socket and connect it to listener
     int sockfd;
     if ((sockfd = socket(AF_LOCAL, SOCK_STREAM, 0)) == -1)
         ERR("socket");
@@ -35,9 +35,9 @@ int vmconnect_local(const char* pathname)
     return sockfd;
 }
 
+// create a socket and connect it to a listener on the internet
 int vmconnect_inet(const char* address, int port)
 {
-    // create a socket and connect it to listener
     int sockfd;
     if ((sockfd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
         ERR("socket");
@@ -61,19 +61,21 @@ int vmconnect_inet(const char* address, int port)
 int vm_fork(int sockfd)
 {
     int sendfd = dup(sockfd);
-    char sendbuf[512];
-    int nsend;
     int recvfd = dup(sockfd);
-    char recvbuf[512];
-    int nrecv;
+    if (close(sockfd) == -1)
+        ERR("sockfd close");
 
     pid_t pid = fork();
     if (pid < 0) {
         ERR("fork");
     } else if (pid > 0) {
         OK("parent fork");
+        if (close(recvfd) == -1)
+            ERR("recvfd close");
 
         // parent streams stdin to connected VM
+        char sendbuf[512];
+        int nsend;
         for(;;) {
             if ((nsend = read(STDIN_FILENO, sendbuf, sizeof sendbuf)) < 0)
                 ERR("sendfd read");
@@ -90,8 +92,12 @@ int vm_fork(int sockfd)
 
     } else {  
         OK("child fork");
+        if (close(sendfd) == -1)
+            ERR("sendfd close");  
 
         // child streams connected VM to stdout
+        char recvbuf[512];
+        int nrecv;
         for(;;) {
             if ((nrecv = read(recvfd, recvbuf, sizeof recvbuf)) < 0)
                 ERR("recvfd read");
@@ -103,8 +109,8 @@ int vm_fork(int sockfd)
                 ERR("recvfd write");
             OK("recvfd write");
         }
-        if (shutdown(recvfd, SHUT_RD) == -1 && errno != ENOTCONN)
-            ERR("recvfd shutdown");
+        if (close(recvfd))
+            ERR("recvfd close");
         OK("child done");
     }
     return EXIT_SUCCESS;
@@ -132,7 +138,8 @@ int main(int argc, char* argv[])
              "   Connects a socket to a hypervm. \n"
              "   The socket is addressed by either\n"
              "   * an AF_LOCAL pathname or\n"
-             "   * an AF_INET IP address (dotted decimal) and port number.\n");
+             "   * an AF_INET IP address (dotted decimal) and port number.\n"
+             "   Copys data from stdin to socket and from stocket to stdout.\n");
         exit(EXIT_FAILURE);
     }
 }

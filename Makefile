@@ -8,24 +8,22 @@ GRAMINE_LOG_LEVEL = error
 CFLAGS += -O3
 endif
 
-.PHONY: allvmutils.o 
-all: hypervm vmclient pythonvm vmutils.o hypervm.manifest
+.PHONY: all
+all: hypervm vmclient pythonvm hypervm.manifest
 ifeq ($(SGX),1)
-all: hypervm vmclient pythonvm vmutils.o hypervm.manifest.sgx hypervm.sig
+all: hypervm vmclient pythonvm hypervm.manifest.sgx hypervm.sig
 endif
 
-hypervm: hypervm.o vmutils.o
+hypervm: hypervm.o
 
 hypervm.o: hypervm.c
 
-vmclient: vmclient.o vmutils.o
+vmclient: vmclient.o
 
 vmclient.o: vmclient.c
 
-vmutils.o: vmutils.c
-
-pythonvm: pythonvm.o vmutils.o
-	cc vmutils.o pythonvm.o -o pythonvm -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm 
+pythonvm: pythonvm.o
+	cc pythonvm.o -o pythonvm -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm 
 
 pythonvm.o: pythonvm.c
 	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c pythonvm.c -o pythonvm.o 
@@ -48,7 +46,7 @@ hypervm.manifest: hypervm.manifest.template
 # that make will consider the source tree up-to-date even if the sgx_sign file doesn't exist,
 # as long as the other dependencies check out. This is in contrast to .PHONY, which would
 # be rebuilt on every invocation of make.
-hypervm.sig hypervm.manifest.sgx: sgx_sign
+hypervm.sig hypervm.manifest.sgx: sgx_tilign
 	@:
 
 .INTERMEDIATE: sgx_sign
@@ -71,7 +69,7 @@ check: all
 
 .PHONY: clean
 clean:
-	$(RM) *.token *.sig *.manifest.sgx *.manifest vmutils.o vmutils vmclient.o vmclient hypervm.o hypervm pythonvm.o pythonvm OUTPUT
+	$(RM) *.token *.sig *.manifest.sgx *.manifest vmclient.o vmclient hypervm.o hypervm pythonvm.o pythonvm OUTPUT
 
 .PHONY: distclean
 distclean: clean
