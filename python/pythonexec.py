@@ -11,10 +11,11 @@ def input_source():
 
     # crude parser to get number of lines of python code from header
     import re
+    headex = "# Language: (Python3)\n# N-Lines: ([0-9]+)\n#\n"
     header = input_lines(3)
-    match = re.fullmatch("# Language: (Python3)\n# N-Lines: ([0-9]+)\n#\n", header)
+    match = re.fullmatch(headex, header)
     if match == None:
-       raise Exception("need header --\n# Language: Python3\n# N-Lines: <integer>\n#\n")
+       raise Exception("need header ...\n" + headex)
     language = match[1]
     n_lines = int(match[2])
 

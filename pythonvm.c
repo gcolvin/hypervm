@@ -4,7 +4,7 @@
 
 void pythonvm()
 {
-	const char* fname = "pythonexec.py";
+	const char* fname = "python/pythonexec.py";
     FILE *fp = fopen(fname, "r");
     if (!fp)
         ERR(fname);
