@@ -32,3 +32,14 @@ Then, send a request for computation to the server:
 # in another shell
 ./vmclient 127.0.0.1 6666 < python/hello.py
 ```
+
+## Requests
+
+Messages begin with a short header giving the number of lines in code in the message.  The code is executed, and any input after the code is avalable to the code on stdin.  For example, here is the `hello.py` message:
+
+```
+# Language: Python3
+# N-Lines: 1
+#
+print("Hello!")
+```
