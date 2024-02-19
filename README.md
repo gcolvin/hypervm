@@ -29,12 +29,11 @@ The VM will respond on standard output with at least an appropriate status line:
 ```
     HTTP-Version\ Status-Code\ Reason-Phrase\r\n
 ```
-The socket then remains open and mapped to stdio until the VM closes the socket or halts.  Uses of the socket include the following.  The client could ...
+The socket then remains open and mapped to stdio until the VM closes the socket or halts.  Uses of the socket include the following:
 
-   * ... receive and respond to HTTP messages on the socket.
-   * ... write results to stdout for so long as there is data to read on stdin, then halt.  Any number of data formats could be supported.
-   * ... accept new connections from other machines, and use the socket only for logging and error reporting.
-
+   * Receive and respond to HTTP messages on the socket.
+   * Write results to stdout for so long as there is data to read on stdin, then halt.  Any number of data formats could be supported.
+   * Accept new connections from other VMs and AIMs, and use the socket only for logging and error reporting on stdout.
 
 # Building
 
