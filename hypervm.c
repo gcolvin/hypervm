@@ -1,11 +1,14 @@
 // this is the entry point to the HyperVM enclave
-// it binds a new socket to a pathname and listens for a connection
-// once connected exe4
+//
+// it binds a new socket to a pathname or internet address
+// listens for a connection and executes the program sent by
+// the client
 
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <signal.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
@@ -35,19 +38,20 @@ int bind_local(const char* pathname)
     strncpy(bind_addr.sun_path,
             pathname,
             sizeof(bind_addr.sun_path) - 1);
-    
+
     if (bind(sockfd,
              (const struct sockaddr*)&bind_addr,
              sizeof(bind_addr)) == -1) {
         ERR("bind");
     }
     OK("bind");
-    
+
     return sockfd;
 }
 
 int bind_inet(const char* address, int port)
 {
+    // use internet sockets
     int sockfd;
     if ((sockfd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
         ERR("socket");
@@ -58,20 +62,24 @@ int bind_inet(const char* address, int port)
     bind_addr.sin_family = AF_INET;
     bind_addr.sin_port = htons(port);
     if (inet_pton(AF_INET, address, &bind_addr.sin_addr) != 1)
-        ERR("inet_pton"); 
+        ERR("inet_pton");
     if (bind(sockfd, (struct sockaddr*)&bind_addr, sizeof(bind_addr)) == -1)
         ERR("bind");
     OK("bind");
-    
+
     return sockfd;
 }
 
-void hyper_vm(const char* command, const char* address, int port)
+void hyper_vm(const char* executable, const char* address, int port)
 {
-
     OK("enter hypervm");
-    OK(command);
+    OK(executable);
 
+    // zombie apocalypse prevention
+    if (signal(SIGCHLD, SIG_IGN) == SIG_ERR)
+        ERR("signal");
+
+    // listen for connections
     int sockfd;
     if (port == 0)
        sockfd = bind_local(address);
@@ -81,46 +89,43 @@ void hyper_vm(const char* command, const char* address, int port)
         ERR("listen");
     OK("listen");
 
-    // accept connection on listening socket
+    // loop creating HyperVMs
     int connfd;
-    if ((connfd = accept(sockfd, NULL, NULL)) == -1)
-        ERR("accept");
-    if (close(sockfd) == -1)
-        ERR("close sockfd");
-    OK("accept");
-    
-    // fork off the command as a child process for isolation:
-    //     if the command crashes the hypervm can still attempt a clean failure
+    for (;;) {
 
-    int pid = fork();
-    if (pid < 0) {
-        ERR("fork");
+        // accept connection on listening socket
+        if ((connfd = accept(sockfd, NULL, NULL)) == -1)
+            ERR("accept");
+        OK("accept");
 
-    } else if (pid > 0) {
-        OK("parent fork");
+        // fork off a child process for executable
+        int pid = fork();
+        if (pid < 0)
+            ERR("fork");
+        else if (pid > 0)
+            OK("parent fork");
+        else {
+            OK("child fork");
 
-        // wait for child
-        if (waitpid(pid, 0, 0) < 0)
-            ERR("waitpid");
-        OK("waitpid");
+            // addressed socket becomes stdio for executable
+            if (dup2(connfd, STDIN_FILENO) == -1)
+                ERR("dup2 stdin");
+            if (dup2(connfd, STDOUT_FILENO) == -1)
+                ERR("dup2 stdout");
+            if (close(connfd) == -1)
+                ERR("close connfd");
+            OK("dup stdio");
 
-    } else {  
-        OK("child fork");
- 
-        // addressed socket becomes stdio for command  
-        if (dup2(connfd, STDIN_FILENO) == -1)
-            ERR("dup2 stdin");
-        if (dup2(connfd, STDOUT_FILENO) == -1)
-            ERR("dup2 stdout");
-        if (close(connfd) == -1)
-            ERR("close connfd");
-        OK("dup stdio");
- 
-        // and away we go
-        OK(command);
-        execl(command, command, NULL);
-        
-        // execl should never return, but process could terminate
+            // child process becomes executable running in gramine/sgx enclave
+            OK(executable);
+            #if defined(GRAMINE_SGX)
+                execl(executable, "gramine_sgx", executable, NULL);
+            #elif defined(GRAMINE_DIRECT)
+                execl(executable, "gramine_direct", executable, NULL);
+            #else
+                execl(executable, executable, NULL);
+            #endif
+        }
     }
 }
 
@@ -132,12 +137,12 @@ int main (int argc, char **argv)
         hyper_vm(argv[1], argv[2], atoi(argv[3]));
     else {
         fprintf(stderr,"\n"
-            "Usage: hypervm command address [port]\n"
-            "   The command is an executable interpreter that reads\n"
-            "   standard input from and writes standard output to a\n"            
-            "   socket. The socket is addressed by either\n"
-            "   * an AF_LOCAL pathname or\n"
-            "   * an AF_INET IP address (dotted decimal) and port number.\n"
+            "Usage: hypervm executable_vm address [port]\n"
+            "   The executable_vm reads standard input from and writes\n"
+            "   standard output to a socket. The socket is addressed
+            "   by either an\n"
+            "   * AF_LOCAL pathname or an\n"
+            "   * AF_INET IP address (dotted decimal) and port number.\n"
             "\n"
             "Standard input is a header followed by N lines of code:\n"
             "\n"

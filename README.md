@@ -1,7 +1,39 @@
-# Hypervm
+This directory contains a Makefile and a manifest template for running hypervm programs in Gramine.
 
-This directory contains a Makefile and a manifest template for running a simple
-hypervm programs in Gramine.
+# The HyperVM
+
+A HyperVM is a simple server of VMs.  HyperVMs will accept connections from clients and spawn new VM processes, which are themselves very simple TCP/IP servers. HyperVMs receive HTTP PUT messages and execute the contained source code.  They are intended to be secure in a trusted enviroment, and easily embedded in a libOS.
+
+We will intially support the Python and Rust languages and the Gramine libOS, lifted into a TEE and onto a
+
+## Requests and Responses
+
+A HyperVM reads HTTP PUT messages off of standard input and spawns new VMs to handle them.
+
+   PUT ./<path>/<language>/<source> HTTP/1.1\r\n
+   [content-length: <n>]\r\n
+   \r\n
+   <source code>
+
+For example:
+
+   PUT /hyper/rust/brain.rs  HTTP/1.1\r\n
+   content-length: 1048576\r\n
+   \r\n
+   <source code>
+
+The VM will be a native executable named <language>vm that will execute the <source code> in the PUT message.  It may be an interpreter like python or the native code output of the rust compiler.
+
+The VM will respond on standard output with at least an appropriate status line:
+
+    HTTP-Version\ Status-Code\ Reason-Phrase\r\n
+
+The socket then remains open and mapped to stdio until the VM closes the socket or halts.  Uses of the socket include the following.  The client could ...
+
+   * ... receive and respond to HTTP messages on the socket.
+   * ... write results to stdout for so long as there is data to read on stdin, then halt.  Any number of data formats could be supported.
+   * ... accept new connections from other machines, and use the socket only for logging and error reporting.
+
 
 # Building
 
@@ -27,19 +59,8 @@ With SGX:
 # in one shell
 gramine-sqx hypervm vmpython 127.0.0.1 6666
 ```
-Then, send a request for computation to the server:
+Then, send a request for computation to the server.  E.g.:
 ``` sh
 # in another shell
 ./vmclient 127.0.0.1 6666 < python/hello.py
-```
-
-## Requests
-
-Messages begin with a short header giving the number of lines in code in the message.  The code is executed, and any input after the code is avalable to the code on stdin.  For example, here is the `hello.py` message:
-
-```
-# Language: Python3
-# N-Lines: 1
-#
-print("Hello!")
 ```

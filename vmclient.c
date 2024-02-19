@@ -5,6 +5,7 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include <unistd.h>
+#include <signal.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -65,16 +66,22 @@ int vm_fork(int sockfd)
     if (close(sockfd) == -1)
         ERR("sockfd close");
 
+    // zombie apocalypse prevention
+    if (signal(SIGCHLD, SIG_IGN) == SIG_ERR)
+        ERR("signal");
+    
     pid_t pid = fork();
     if (pid < 0) {
         ERR("fork");
+
     } else if (pid > 0) {
+
         OK("parent fork");
         if (close(recvfd) == -1)
             ERR("recvfd close");
 
         // parent streams stdin to connected VM
-        char sendbuf[512];
+        char sendbuf[_SC_PAGESIZE];
         int nsend;
         for(;;) {
             if ((nsend = read(STDIN_FILENO, sendbuf, sizeof sendbuf)) < 0)
@@ -90,13 +97,14 @@ int vm_fork(int sockfd)
             ERR("sendfd shutdown");
         OK("parent done");
 
-    } else {  
+    } else {
+ 
         OK("child fork");
         if (close(sendfd) == -1)
             ERR("sendfd close");  
 
         // child streams connected VM to stdout
-        char recvbuf[512];
+        char recvbuf[_SC_PAGESIZE];
         int nrecv;
         for(;;) {
             if ((nrecv = read(recvfd, recvbuf, sizeof recvbuf)) < 0)
@@ -118,6 +126,7 @@ int vm_fork(int sockfd)
 
 int vm_client(const char* address, int port)
 {
+    OK("enter vmclient");
     int sockfd;
     if (port == 0)
         sockfd = vmconnect_local(address);
@@ -139,7 +148,7 @@ int main(int argc, char* argv[])
              "   The socket is addressed by either\n"
              "   * an AF_LOCAL pathname or\n"
              "   * an AF_INET IP address (dotted decimal) and port number.\n"
-             "   Copys data from stdin to socket and from stocket to stdout.\n");
+             "   Copys data from stdin to socket and from socket to stdout.\n");
         exit(EXIT_FAILURE);
     }
 }

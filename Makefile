@@ -9,9 +9,13 @@ CFLAGS += -O3
 endif
 
 .PHONY: all
-all: hypervm vmclient pythonvm hypervm.manifest
+
 ifeq ($(SGX),1)
 all: hypervm vmclient pythonvm hypervm.manifest.sgx hypervm.sig
+CFLAGS += -DGRAMINE_SGX
+else
+all: hypervm vmclient pythonvm hypervm.manifest
+CFLAGS += -DGRAMINE_DIRECT
 endif
 
 hypervm: hypervm.o
@@ -46,7 +50,7 @@ hypervm.manifest: hypervm.manifest.template
 # that make will consider the source tree up-to-date even if the sgx_sign file doesn't exist,
 # as long as the other dependencies check out. This is in contrast to .PHONY, which would
 # be rebuilt on every invocation of make.
-hypervm.sig hypervm.manifest.sgx: sgx_tilign
+hypervm.sig hypervm.manifest.sgx: sgx_sign
 	@:
 
 .INTERMEDIATE: sgx_sign

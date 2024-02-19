@@ -2,15 +2,14 @@
 #include <Python.h>
 #include "vmutils.h"
 
-void pythonvm()
+void pythonvm(const char* fname)
 {
-	const char* fname = "python/pythonexec.py";
     FILE *fp = fopen(fname, "r");
     if (!fp)
         ERR(fname);
     OK(fname);
 
-	Py_Initialize();
+	 Py_Initialize();
     if (PyRun_SimpleFile(fp, fname))
         ERR("PyRun");
     Py_Finalize();
