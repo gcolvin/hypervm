@@ -2,7 +2,7 @@
 // VM constructor programs are passed to a hypervm to spawn
 //  VM processes to execute the code in an HTTP PUT message:
 //
-//    GET ./<path>/<language>/<path>/<file> HTTP/1.1\r\n
+//    PUT /<language>/<path>/<file> HTTP/1.1\r\n
 //    [content-length: <n>]\r\n
 //    \r\n
 //    <source code>

@@ -2,15 +2,15 @@ This directory contains a Makefile and a manifest template for running hypervm p
 
 # The HyperVM
 
-A HyperVM is a simple server of VMs.  HyperVMs will accept connections from clients and spawn new VM processes, which are themselves very simple TCP/IP servers. HyperVMs receive HTTP PUT messages and execute the contained source code.  They are intended to be secure in a trusted enviroment, and easily embedded in a libOS.
+A HyperVM is a simple HTTP server for VMs.  HyperVMs will accept connections from clients and spawn new VM processes, which are themselves very simple TCP/IP servers. HyperVMs receive HTTP PUT messages and execute the contained source code.  They are intended to be secure in a trusted enviroment, and easily embedded in a libOS.
 
 We will intially support the Python and Rust languages and the Gramine libOS.
 
 ## Requests and Responses
 
-A HyperVM reads HTTP PUT messages off of standard input and spawns new VMs to handle them.
+A HyperVM reads HTTP PUT messages off of a socket and spawns new VMs to handle them.
 
-   PUT ./<path>/<language>/<source> HTTP/1.1\r\n
+   PUT /<language>/<path>/<source> HTTP/1.1\r\n
    [content-length: <n>]\r\n
    \r\n
    <source code>
