@@ -9,25 +9,25 @@ We will intially support the Python and Rust languages and the Gramine libOS.
 ## Requests and Responses
 
 A HyperVM reads HTTP PUT messages off of a socket and spawns new VMs to handle them.
-
+```
    PUT /<language>/<path>/<source> HTTP/1.1\r\n
    [content-length: <n>]\r\n
    \r\n
    <source code>
-
+```
 For example:
-
+```
    PUT /hyper/rust/brain.rs  HTTP/1.1\r\n
    content-length: 1048576\r\n
    \r\n
    <source code>
-
+```
 The VM will be a native executable named <language>vm that will execute the <source code> in the PUT message.  It may be an interpreter like python or the native code output of the rust compiler.
 
 The VM will respond on standard output with at least an appropriate status line:
-
+```
     HTTP-Version\ Status-Code\ Reason-Phrase\r\n
-
+```
 The socket then remains open and mapped to stdio until the VM closes the socket or halts.  Uses of the socket include the following.  The client could ...
 
    * ... receive and respond to HTTP messages on the socket.
