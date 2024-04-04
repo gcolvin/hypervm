@@ -49,38 +49,6 @@ When the _VM_ starts, the socket remains open and mapped to stdio until the _VM_
  * Write results to stdout for so long as there is data to read and process on stdin, then halt.  E.g. for preprocessing or postprocessing data for _AIMs_.
  * Any other protocol that can be implemented on sockets.
 
-# Building and Testing
-
-## Building for Linux
-
-Run `make` (non-debug) or `make DEBUG=1` (debug) in this directory.
-
-## Building for SGX
-
-Run `make SGX=1` (non-debug) or `make SGX=1 DEBUG=1` (debug) in this directory.
-
-## Testing Hello World with Gramine
-
-First, run a hypervm server in a shell, with or without SGX. E.g.
-
-With SGX:
-```
-   gramine-sqx hypervm vmpython 0.0.0.0 6666
-```
-Without SGX:
-```
-   gramine-direct hypervm vmpython 0.0.0.0 6666
-```
-Then, in another shell, send a request for computation to the server. E.g.
-```
-   ./vmclient 0.0.0.0 6666 < python/hello.py
-```
-, just prior to executing a _VM_, respond with
-```
-   HTTP/1.1 202 Accepted
-```
-or an error code.  A _VM_ might add further responses.
-
 ## Virtual Machines
 
 A _VM_ is a native executable that can execute the source code in an `HTTP POST` message. These executables may, e.g. interpret a python program directly, or compile a rust program to native code and run that.
