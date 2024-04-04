@@ -118,13 +118,16 @@ void hyper_vm(const char* executable, const char* address, int port)
 
             // child process becomes executable running in gramine/sgx enclave
             OK(executable);
+            int xerr = 0;
             #if defined(GRAMINE_SGX)
-                execl(executable, "gramine_sgx", executable, NULL);
+                xerr = execl(executable, "gramine_sgx", executable, NULL);
             #elif defined(GRAMINE_DIRECT)
-                execl(executable, "gramine_direct", executable, NULL);
+                xerr = execl(executable, "gramine_direct", executable, NULL);
             #else
-                execl(executable, executable, NULL);
+                xerr = execl(executable, executable, NULL);
             #endif
+            if (xerr == -1)
+   				ERR(executable);
         }
     }
 }
@@ -137,8 +140,8 @@ int main (int argc, char **argv)
         hyper_vm(argv[1], argv[2], atoi(argv[3]));
     else {
         fprintf(stderr,"\n"
-            "Usage: hypervm executable_vm address [port]\n"
-            "   The executable_vm reads standard input from and writes\n"
+            "Usage: hypervm executable address [port]\n"
+            "   The executable reads standard input from and writes\n"
             "   standard output to a socket. The socket is addressed
             "   by either an\n"
             "   * AF_LOCAL pathname or an\n"
@@ -150,7 +153,12 @@ int main (int argc, char **argv)
             "n-lines: <integer>\n"
             "\n"
             "<N lines of code>\n"
-       );
+            "\n"
+            "The most important executable is vmexec, which reads an\n"
+            "HTTP header from stdin to determine which VM to execute and\n"
+            "how much code to read, then copies the code to a local file\n"
+            "and executes it.\n"
+       	);
        exit(EXIT_FAILURE);
     }
 }
