@@ -1,27 +1,34 @@
-char* readln(char* line) {
-   int i = line ? strlen(line) : 0;
-   char b=0, c=0;
-   while ((c = getchar() != EOF) {
-      int j = i + 1;
-      line = realloc(line, j);
-      if (line == 0)
-         return 0;
-      line[i] = c;
-      line[j] = 0;
-      i = j;
-      if (c == '\n')
-         if (b == '\r)
-            break;
-      b = c;
+#include "vmutils.h"
+
+int copy_file(int infd, int outfd)
+{
+   char buf[_SC_PAGESIZE];
+   int nsend;
+   for(int n; ; ++n) {
+      if ((nsend = read(infd, buf, sizeof buf)) < 0)
+          ERR("copy_file read");
+      OK("sendfd read");
+      if (nsend == 0)
+          return n;
+      if (write(outfd, buf, nsend) < nsend)
+          ERR("copy_file write");
+      OK("sendfd write");
    }
-   return line;
+   return 0;
 }
-void writeln(const char* line)
-{
-   while (*line)
-      putchar(*line++);
-}
-void freeln(char* line)
-{
-   free(line);
+
+char* read_line(FILE* fp, int max, char buf[max]) {
+   int n = 0;
+   for (; n < max;; ++n) {
+      c = getc(fp)
+      if (c == EOF)
+         break;
+      if (c == '\n)
+         break;
+      if (c == '\r')
+         continue;
+      buf[n] = c;
+   }
+   buf[n] = 0;
+   return buf + n;
 }

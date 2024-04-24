@@ -1,7 +1,7 @@
 // this is the entry point to the HyperVM enclave
 //
-// it binds a new socket to a pathname or internet address
-// listens for a connection and executes the program sent by
+// it binds a new socket to a pathname or internet address,
+// listens for a connection, and executes the program sent by
 // the client
 
 #include <sys/types.h>
@@ -70,17 +70,17 @@ int bind_inet(const char* address, int port)
     return sockfd;
 }
 
-void hyper_vm(const char* executable, const char* address, int port)
+void hyper_vm(const char* program, const char* address, int port, int max)
 {
     OK("enter hypervm");
-    OK(executable);
+    OK(program);
 
     // zombie apocalypse prevention
     if (signal(SIGCHLD, SIG_IGN) == SIG_ERR)
         ERR("signal");
 
     // listen for connections
-    int sockfd;
+    int sockfd = 0;
     if (port == 0)
        sockfd = bind_local(address);
     else
@@ -90,44 +90,44 @@ void hyper_vm(const char* executable, const char* address, int port)
     OK("listen");
 
     // loop creating HyperVMs
-    int connfd;
-    for (;;) {
+    int connfd = 0;
+    for (int = n_proc = 0; n_proc < max; ++n_proc) {
 
         // accept connection on listening socket
         if ((connfd = accept(sockfd, NULL, NULL)) == -1)
             ERR("accept");
         OK("accept");
 
-        // fork off a child process for executable
-        int pid = fork();
+        // fork off a child process for program
+        pid_t pid = fork();
         if (pid < 0)
             ERR("fork");
-        else if (pid > 0)
+        else if (pid > 0) {
             OK("parent fork");
-        else {
+            if (close(connfd) == -1)
+                WARN("close connfd");
+        } else {
             OK("child fork");
+            if (close(sockfd) == -1)
+                ERR("close sockfd");
 
-            // addressed socket becomes stdio for executable
+            // addressed socket becomes stdio for program
             if (dup2(connfd, STDIN_FILENO) == -1)
                 ERR("dup2 stdin");
             if (dup2(connfd, STDOUT_FILENO) == -1)
                 ERR("dup2 stdout");
-            if (close(connfd) == -1)
-                ERR("close connfd");
             OK("dup stdio");
 
-            // child process becomes executable running in gramine/sgx enclave
-            OK(executable);
-            int xerr = 0;
-            #if defined(GRAMINE_SGX)
-                xerr = execl(executable, "gramine_sgx", executable, NULL);
-            #elif defined(GRAMINE_DIRECT)
-                xerr = execl(executable, "gramine_direct", executable, NULL);
+            // child process becomes program file
+            // optionally running in gramine/sgx enclave
+            OK(program);
+            #if defined(GRAMINE)
+               execl(GRAMINE,program, program, NULL);
             #else
-                xerr = execl(executable, executable, NULL);
-            #endif
-            if (xerr == -1)
-   				ERR(executable);
+               execl(program, program, NULL);
+
+            // successful exec cannot return
+            ERR("execl");
         }
     }
 }
@@ -140,24 +140,18 @@ int main (int argc, char **argv)
         hyper_vm(argv[1], argv[2], atoi(argv[3]));
     else {
         fprintf(stderr,"\n"
-            "Usage: hypervm executable address [port]\n"
-            "   The executable reads standard input from and writes\n"
-            "   standard output to a socket. The socket is addressed
-            "   by either an\n"
+            "Usage: hypervm program address [port]\n"
+            "\n"
+            "   The hypervm loops spawning programs with standard I/O\n"
+            "   mapped to a socket which is addressed by either an\n"
             "   * AF_LOCAL pathname or an\n"
             "   * AF_INET IP address (dotted decimal) and port number.\n"
             "\n"
-            "Standard input is a header followed by N lines of code:\n"
+            "The default program for spawning Hypervms is vmexec, which\n"
+            "reads an HTTP header from stdin to determine which VM to\n"
+            "execute and how much code to read, then copies the code to \n"
+            "a local file which the VM execute.\n"
             "\n"
-            "vm: python\n"
-            "n-lines: <integer>\n"
-            "\n"
-            "<N lines of code>\n"
-            "\n"
-            "The most important executable is vmexec, which reads an\n"
-            "HTTP header from stdin to determine which VM to execute and\n"
-            "how much code to read, then copies the code to a local file\n"
-            "and executes it.\n"
        	);
        exit(EXIT_FAILURE);
     }

@@ -8,7 +8,4 @@ while True:
     except EOFError:
         break
     print(line)
-1
-2
-3
 

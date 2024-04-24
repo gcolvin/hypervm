@@ -4,15 +4,16 @@
 // very simple tracing and error reporting
 //
 #ifdef NDEBUG
-    #define ERR(msg) exit(EXIT_FAILURE)
-    #define OK(msg)
+   #define OK(msg)
+   #define WARN(msg)
+   #define ERR(msg) (fprint(stderr, "ERR  %s: %s, msg, strerror(errno)), \
+                     exit(EXIT_FAILURE))
 #else
-    #define ERR(msg) (perror(msg), exit(EXIT_FAILURE))
-    #define OK(msg) fprintf(stderr,"\nOK: %s\n",msg)
+   #define OK(msg)    fprint(stderr, "OK   %s", msg)
+   #define WARN(msg)  fprint(stderr, "WARN %s: %s, msg, strerror(errno)
+   #define ERR(msg)  (fprint(stderr, "ERR  %s: %s, msg, strerror(errno)), \
+                      exit(EXIT_FAILURE))
 #endif
 
-// read \r\n terminated sequences from stdin append to lines
-// realloc lines as needed
-char* readln(char* lines);
-void writeln(const char* lines);
-void freeln(char* lines);
+int copy_file(FILE* fp, int infd, int outfd)
+char* read_line(FILE* fp, int max, char buf[max]) {

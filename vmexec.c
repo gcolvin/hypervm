@@ -1,130 +1,173 @@
 //
-// Execute the code in an HTTP PUT message with approriate VM:
+// All HTTP messages required by the HyperVM per se are handled here.
 //
-//    PUT /hypervm/<language>/<path>/<source name> HTTP/1.1\r\n
-//    [content-length: <n>]\r\n
-//    \r\n
+// Executes the <source code> in an HTTP POST message with the given <VM>:
+//
+//   POST /<path>/<source file name> HTTP/1.1
+//   [Content-Type: application/x-<VM>]
+//   [Content-Length: <n-bytes>]
+//
+//
 //    <source code>
 //
-// The VM must respond with an appropriate status line:
+// Responds with
 //
-//     <HTTP-Version>\ <Status-Code>\ <Reason-Phrase>\r\n
-//     \r\n
+//    HTTP/1.1 202 Accepted
 //
-// Requests are received and responses are sent via stdio, which
-// will typically be duped to a socket.
+// or an error.
+//
 
 #include <stdio.h>
 #include <regex.h>
 
-char* read_header() {
-   char* lines = 0;
-   while (lines = readln(lines)) {
-      int i = strlen(lines);
-      if (i == 2 || i > 2 && lines[i - 3] == 0)
-         break;
-   }
-   return lines;
-}
+// parse header by abusing regex -- not worth the effort to fully comply
+// * field order matters
+// * whitespace matters
+// * case matters,
+// * some invalid names might parse OK
+// * both /n or /r/n end lines and two empty lines end header
+// * Content-Length of -1 reads to end of input
+static const char headerx[] =
+   "POST +/([\w._-/]+)/([\w._\-]+) HTTP/1.1\n"
+   "Content-Type: application/x-([0-9a-zA-Z_\-]+)\n"
+   "Content-Length: ([0-9])+\n"
+   "\n"
+   "\n";
 
-struct fields {
-   const char *langage;
+// header can't be meaningfully bigger than this
+static const int MAX_HEADER = 111 + FILENAME_MAX - 25 + FILENAME_MAX -17 + 13 -8;
+
+// fields are parsed as pointers into or copies of header content
+static struct header_fields {
+   const char *path;
    const char *file;
+   const char *vm;
    const char *length;
+   const char code_path[FILENAME_MAX];
+   const char vm_path[FILENAME_MAX];
 };
 
-char* parse_header(fields *fields)
-{
-   const char* header = read_header();
-   if (header == 0)
-      return "read failed";
+// two empty lines mark end of header
+static int read_header(char header[MAX_HEADER]) {
 
-   regex messagex;
-   const char pattern[] =
-      "PUT /(\w+)/([\w._-]+)/([\w._-]+) HTTP/1.1\r\n"
-      "content-length: ([0-9])+\r\n"
-      "\r\n"
-   if (regcomp(&messagex, pattern, REG_EXTENDED) ! = 0)
-      return "regcomp failed";
-
-   regmatch_t match[4];
-   if (regexec(&messagex, header, 3, match, int 0) != 0)
-      free(header);
-      return "regexec failed";
+   int n = 0, empty = 0;
+   char *p;
+   while (p = readline(STDIN, MAX_HEADER,p)) {
+      if (*p == '\n`) {
+         *p = 0;
+         if (p - 1 >= header && *(p - 1) == '/r')
+            *p = 0;
+            if (empty++)
+               break
+      }
    }
+}
 
-   fields->language = match[0].so; match[0].eo = 0;
-   fields->path = match[1].so; match[1].eo = 0;
-   fields->file = match[2].so; match[2].eo = 0;
+// read lines into header from stdin
+static int read_header(char header[MAX_HEADER]) {
+   int pos = 0;
+   int line_len = 0, empty_lines = 0;
+
+   while ((c = getchar() != EOF) {
+      if (c == '\r')
+         continue;
+      if (c == '\n) {
+         line_len = ?
+         if (line_len == 0)
+            if (++empty_lines == 2)
+               return 1;
+            else empty_lines = 0
+         line_len = 0;
+      }
+
+      header[pos] = c;
+      header[++pos] = 0;
+      if (pos >= MAX_HEADER)
+         return 0;      // header too big
+   }
+   return pos;
+}
+
+// parse fields from header
+static int parse_header(const char header[MAX_HEADER], fields *fields)
+{
+   regex_t messagex;
+   int err;
+   err = regcomp(&messagex, headerx, REG_EXTENDED);
+   if (err)
+      return 0;
+   regmatch_t match[4];
+   err = regexec(&messagex, header, 3, match, int 0)) != 0)
+   regfree(messagex);
+   if (err)
+      return 0;
+
+   fields->path   = match[0].so; match[0].eo = 0;
+   fields->file   = match[1].so; match[1].eo = 0;
+   fields->vm     = match[2].so; match[2].eo = 0;
    fields->length = match[3].so; match[3].eo = 0;
 
-   free(header);
-   return 0;
+   snprintf(fields->code_path, FILENAME_MAX, "%s/%s",fields->path, fields->file);
+   snprintf(fields->vm_path, FILENAME_MAX, "/hypercycle/bin/%s",fields->vm);
+   return 1;
 }
 
-struct paths {
-   char *vm_path;
-   char *src_path;
-}
-
-char* get_paths(paths *paths, const fields *fields)
+// copy parsed message contents to source code file
+static int copy_code(const fields *fields)
 {
-   int len_lang = strlen(header->language);
-   int len_path = strlen(header->path);
-   int len_file = strlen(header->file);
+   int n = 0, len = atoi(fields.length);
+   FILE* code_file = fopen(fields.code_path,"w");
+   if (code_file == NULL)
+      return 0;
+   while ((c = getchar()) != EOF) {
+      if (++n = len)
+         break;
+      putc(code_file, c);
+   }
+   if (fclose(code_file) != 0)
+      return 0;
+   return n;
+}
 
-   int len_src_path = len_path + len_file + 1;
-   paths.src_path = malloc(len_src_path);
-   if (paths->src_path == 0)
-      return "malloc failed";
-   sprintf("/hypervm/%/%s",header->path, header->file);
+// parse message fields and copy code for execution
+// send appropriate HTTP nessages for errors or esuccess
+static void post_message(char header[MAX_HEADER], const fields *fields)
+{
+   if (read_header(header) == 0) {
+      printf("HTTP/1.1 400 Bad Request\r\n\r\n");
+      ERR("read_header");
+   }
+   if (parse_header(header, &fields) == 0) {
+      printf("HTTP/1.1 400 Bad Request\r\n\r\n");
+      ERR("parse_header");
+   }
+   if (copy_code(fields &fields) == 0) {
+      printf("HTTP/1.1 404 Not Found: %s: %s\r\n\r\n",
+             fields.code_path[], strerror(errno));
+      ERR("copy_code");
+   }
 
-   int len_vm_path = 9 + len_lang + 1 + len_lang + 3;
-   paths->vm_path = malloc(len_vm_path);
-   if (paths->vm_path == 0)
-      return free(paths->src_path), "malloc failed";
-   sprintf("/hypervm/%s/%svm",header->language, header->language);
-   return 0;
+   printf("HTTP/1.1 202 Accepted\r\n\r\n");
+}
+
+// spawned by HyperVM to exec() code in specified VM
+void vm_exec()
+{
+   char header[MAX_HEADER] = { 0 };
+   struct header_fields fields;
+
+   post_message(header, &fields);
+
+   // become process that runs vm to run code
+   execl(fields.vm_path, fields.vm, fields.code_path, NULL);
+
+   // successful exec does not returm
+   printf("HTTP/1.1 500 Internal Server Error: %s\r\n\r\n", strerror(errno));
+   ERR("execl");
 }
 
 main()
 {
-   // parse header paths from stdin
-   fields fields;
-   paths paths;
-   char *err;
-   err = parse_header(&fields);
-   if (err) {
-      printf("HTTP/1.1 400 %s\r\n\r\n", err);
-      exit(1);
-   }
-   err = get_paths(&fields, &paths);
-   if (err) {
-      printf("HTTP/1.1 507 %s: %s\r\n\r\n", err, strerror(errno));
-      exit(1);
-   }
-
-   // copy message contents to source code file
-   FILE *out = fopen(paths->src_path,"rw");
-   if (out = 0) {
-      printf("HTTP/1.1 404 fopen(%s) failed: %s\r\n\r\n",
-             paths->src_path, strerror(errno));
-      exit(1);
-   }
-   int len = atoi(fields.length);
-   for (i = 0; i < len && (c = getchar() != EOF); ++i)
-      putc(out, c);
-   if (fclose(paths.src_path)) {
-      printf("HTTP/1.1 500 fclose(%s) failed: %s\r\n\r\n",
-             paths->src_path, strerror(errno));
-      exit(1);
-   }
-   printf("HTTP/1.1 202 Accepted\r\n\r\n");
-
-   // become program on vm_path to execute code in file on src_path
-   if (execl(paths.vm_path, fields.file, paths.src_path, NULL) == -1) {
-      printf("HTTP/1.1 500 exec(%s) failed: %s\r\n\r\n",
-             paths.vm_path, strerror(errno));
-      exit(1);
-   }
+   vm_exec();
 }
+

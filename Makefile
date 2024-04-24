@@ -2,7 +2,7 @@ CFLAGS = -Wall -Wextra -std=c99 -pedantic -I/usr/include/python3.10/
 
 ifeq ($(DEBUG),1)
 GRAMINE_LOG_LEVEL = debug
-CFLAGS += -Og -g 
+CFLAGS += -Og -g
 else
 GRAMINE_LOG_LEVEL = error
 CFLAGS += -O3
@@ -11,11 +11,11 @@ endif
 .PHONY: all
 
 ifeq ($(SGX),1)
-all: hypervm vmclient pythonvm hypervm.manifest.sgx hypervm.sig
-CFLAGS += -DGRAMINE_SGX
+all: hypervm vmclient vmexec hypc_python hypc-rust hypervm.manifest.sgx hypervm.sig
+CFLAGS += -DGRAMINE=gramine-sgx
 else
-all: hypervm vmclient pythonvm hypervm.manifest
-CFLAGS += -DGRAMINE_DIRECT
+all: hypervm vmclient hypc_python  hypc-rust hypervm.manifest
+CFLAGS += -DGRAMINE=gramine-direct
 endif
 
 hypervm: hypervm.o
@@ -26,11 +26,11 @@ vmclient: vmclient.o
 
 vmclient.o: vmclient.c
 
-pythonvm: pythonvm.o
-	cc pythonvm.o -o pythonvm -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm 
+hypc_python: hypc_python.o
+	cc hypc_python.o -o hypc_python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
 
-pythonvm.o: pythonvm.c
-	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c pythonvm.c -o pythonvm.o 
+hypc_python.o: hypc_python.c
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c hypc_python.c -o hypc_python.o
 
 hypervm.manifest: hypervm.manifest.template
 	gramine-manifest \
@@ -54,12 +54,12 @@ hypervm.sig hypervm.manifest.sgx: sgx_sign
 	@:
 
 .INTERMEDIATE: sgx_sign
-sgx_sign: hypervm.manifest hypervm vmclient pythonvm.o
+sgx_sign: hypervm.manifest hypervm
 	gramine-sgx-sign \
 		--manifest $< \
 		--output $<.sgx
 
-ifeq ($(SGX),)
+ifeq ($(SGX),1)
 GRAMINE = gramine-direct
 else
 GRAMINE = gramine-sgx
@@ -73,7 +73,7 @@ check: all
 
 .PHONY: clean
 clean:
-	$(RM) *.token *.sig *.manifest.sgx *.manifest vmclient.o vmclient hypervm.o hypervm pythonvm.o pythonvm OUTPUT
+	$(RM) *.token *.sig *.manifest.sgx *.manifest vmclient.o vmclient hypervm.o hypervm hypc_python.o hypc_python OUTPUT
 
 .PHONY: distclean
 distclean: clean

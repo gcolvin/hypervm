@@ -1,6 +1,6 @@
-#HyperVM: 0.0.0
-#Language: Python3
-#N-Lines: 1
-#
-print("Hello!")
+POST hello.py HTTP/1.1
+Content Type: application/x-hypc-python
+Content-Length: 15
 
+
+print("Hello!")
