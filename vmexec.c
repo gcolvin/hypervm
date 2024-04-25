@@ -63,31 +63,6 @@ static int read_header(char header[MAX_HEADER]) {
    }
 }
 
-// read lines into header from stdin
-static int read_header(char header[MAX_HEADER]) {
-   int pos = 0;
-   int line_len = 0, empty_lines = 0;
-
-   while ((c = getchar() != EOF) {
-      if (c == '\r')
-         continue;
-      if (c == '\n) {
-         line_len = ?
-         if (line_len == 0)
-            if (++empty_lines == 2)
-               return 1;
-            else empty_lines = 0
-         line_len = 0;
-      }
-
-      header[pos] = c;
-      header[++pos] = 0;
-      if (pos >= MAX_HEADER)
-         return 0;      // header too big
-   }
-   return pos;
-}
-
 // parse fields from header
 static int parse_header(const char header[MAX_HEADER], fields *fields)
 {

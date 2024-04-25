@@ -22,7 +22,7 @@ The child process:
 A _HyperVM_ reads a client's message from its socket, an `HTTP POST`, and spawns a _VM_ to handle its content based on the `Content-Type` field.  For example, the message
 ```
    POST /brain/trust/stupid.rs HTTP/1.1
-   Content Type: application/x-hypc-rust
+   Content Type: application/x-hypvm-rust
    Content-Length: 43
 
 

@@ -19,11 +19,11 @@ int copy_file(int infd, int outfd)
 
 char* read_line(FILE* fp, int max, char buf[max]) {
    int n = 0;
-   for (; n < max;; ++n) {
-      c = getc(fp)
+   for (; n < max; ++n) {
+      c = getc(fp);
       if (c == EOF)
          break;
-      if (c == '\n)
+      if (c == '\n')
          break;
       if (c == '\r')
          continue;
