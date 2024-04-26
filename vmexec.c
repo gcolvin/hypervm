@@ -3,9 +3,9 @@
 //
 // Executes the <source code> in an HTTP POST message with the given <VM>:
 //
-//   POST /<path>/<source file name> HTTP/1.1
-//   [Content-Type: application/x-<VM>]
-//   [Content-Length: <n-bytes>]
+//   POST <code-path>-> HTTP/1.1
+//   [content-type: application/x-<vm>]
+//   [content-length: <n-bytes>]
 //
 //
 //    <source code>
@@ -29,8 +29,8 @@
 // * Content-Length of -1 reads to end of input
 static const char headerx[] =
    "POST +/([\w._-/]+)/([\w._\-]+) HTTP/1.1\n"
-   "Content-Type: application/x-([0-9a-zA-Z_\-]+)\n"
-   "Content-Length: ([0-9])+\n"
+   "content-type: application/x-([0-9a-zA-Z_\-]+)\n"
+   "content-length: ([0-9])+\n"
    "\n"
    "\n";
 
@@ -61,6 +61,9 @@ static int read_header(char header[MAX_HEADER]) {
                break
       }
    }
+   if (ferror(STDIN))
+      return 0;
+   return n;
 }
 
 // parse fields from header
@@ -109,7 +112,7 @@ static int copy_code(const fields *fields)
 static void post_message(char header[MAX_HEADER], const fields *fields)
 {
    if (read_header(header) == 0) {
-      printf("HTTP/1.1 400 Bad Request\r\n\r\n");
+      printf("HTTP/1.1 400 Bad Request %s\r\n\r\n", strerror(errno));
       ERR("read_header");
    }
    if (parse_header(header, &fields) == 0) {
@@ -117,11 +120,9 @@ static void post_message(char header[MAX_HEADER], const fields *fields)
       ERR("parse_header");
    }
    if (copy_code(fields &fields) == 0) {
-      printf("HTTP/1.1 404 Not Found: %s: %s\r\n\r\n",
-             fields.code_path[], strerror(errno));
+      printf("HTTP/1.1 404 Not Found: %s\r\n\r\n", strerror(errno));
       ERR("copy_code");
    }
-
    printf("HTTP/1.1 202 Accepted\r\n\r\n");
 }
 

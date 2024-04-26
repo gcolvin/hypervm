@@ -1,6 +1,6 @@
 POST hello.py HTTP/1.1
-Content Type: application/x-hypc-python
-Content-Length: 15
+content-type: application/x-hypc-python
+content-length: 16
 
 
 print("Hello!")

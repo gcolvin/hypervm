@@ -21,8 +21,10 @@ char* read_line(FILE* fp, int max, char buf[max]) {
    int n = 0;
    for (; n < max; ++n) {
       c = getc(fp);
-      if (c == EOF)
-         break;
+      if (c == EOF) {
+         buf[n] = 0;
+         return NULL;
+      }
       if (c == '\n')
          break;
       if (c == '\r')

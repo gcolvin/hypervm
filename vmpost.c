@@ -68,8 +68,8 @@ void send_message(int sendfd, const char* vm, const char* code, const char* reso
       if (fstat(codefd, &stats))
          ERR("fstat");
       printf("POST %s HTTP/1.1\r\n"
-             "Content Type: application/x-hypc-%s\r\n"
-             "Content-Length: %d\r\n\r\n\r\n"
+             "content-type: application/x-hypc-%s\r\n"
+             "content-length: %d\r\n\r\n\r\n"
              resource, vm, stats.st_size);
       copy_file(codefd, sendfd)
       copy_file(STDIN_FILENO, sendfd)
