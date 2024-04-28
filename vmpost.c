@@ -1,17 +1,6 @@
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <unistd.h>
-#include <signal.h>
-#include <errno.h>
-#include <stdlib.h>
-#include <stdio.h>
-#include <stdio_ext.h>
-#include <string.h>
 #include "vmutils.h"
+
+FILE *fdopen(int fd, const char *mode);
 
 // create a socket and connect it to a local listener
 int vmconnect_local(const char* pathname)
@@ -32,8 +21,8 @@ int vmconnect_local(const char* pathname)
                (const struct sockaddr*)&connect_addr,
                sizeof(connect_addr)) == -1)
       ERR("connect");
-      OK("connect");
-      return sockfd;
+   OK("connect");
+   return sockfd;
 }
 
 // create a socket and connect it to a listener on the internet
@@ -60,32 +49,38 @@ int vmconnect_inet(const char* address, int port)
 }
 
 void send_message(int sendfd, const char* vm, const char* code, const char* resource) {
+
       // write header and copy code to connected VM
-      stat stats;
-      int codefd = open(code, O_READ);
+      struct stat stats;
+      int codefd = open(code, O_RDONLY);
+      
       if (codefd < 0)
          ERR("codefd open");
       if (fstat(codefd, &stats))
          ERR("fstat");
+         
       printf("POST %s HTTP/1.1\r\n"
              "content-type: application/x-hypc-%s\r\n"
-             "content-length: %d\r\n\r\n\r\n"
+             "content-length: %ld\r\n\r\n\r\n",
              resource, vm, stats.st_size);
-      copy_file(codefd, sendfd)
-      copy_file(STDIN_FILENO, sendfd)
+      copy_file(codefd, sendfd);
 }
 
-void receive_response(int recvfd) {
+int receive_response(int recvfd) {
 
       // wait for response line
       const int max = 80;
       char response[max];
-      read_line(max, response);
+      FILE *fp = fdopen(recvfd, "r");     
+      read_line(fp, max, response);
+      
+      if (fclose(fp) != 0)
+         ERR("receive_response fclose");
       if (strstr(response, "HTTP/1.1 202 Accepted") != response)
-         puts(response);;
+         return EXIT_FAILURE;
 
-      // stream connected VM to stdout
-      copy_file(recvfd, STDOUT_FILENO)z}
+      return EXIT_SUCCESS;
+}
 
 int vm_post(const char* vm, const char* code, const char* resource,
          const char* address, int port)
@@ -108,28 +103,42 @@ int vm_post(const char* vm, const char* code, const char* resource,
    pid_t pid = fork();
    if (pid < 0) {
       ERR("fork");
+  
    } else if (pid > 0) {
+
       OK("parent fork");
 
       if (close(recvfd) == -1)
          ERR("recvfd close");
 
-      // send message and then stream data to connected VM
-      send_message(send_fd, vm, code, resource);
+      // send message
+      send_message(sendfd, vm, code, resource);
+
+      // stream stdin to connected VM
+      copy_file(STDIN_FILENO, sendfd);
 
       if (shutdown(sendfd, SHUT_WR) == 0 && errno != ENOTCONN)
          ERR("sendfd shutdown");
+         
       OK("parent done");
 
    } else {
+
       OK("child fork");
 
       if (close(sendfd) == -1)
          ERR("sendfd close");
 
+      // read response line
+      if (receive_response(recvfd) == EXIT_FAILURE)
+         ERR("receive_response");
+
+      // stream connected VM to stdout
+      copy_file(recvfd, STDOUT_FILENO);
 
       if (close(recvfd))
          ERR("recvfd close");
+
       OK("child done");
    }
    return EXIT_SUCCESS;
@@ -138,12 +147,12 @@ int vm_post(const char* vm, const char* code, const char* resource,
 // test client
 int main(int argc, char* argv[])
 {
-   if (argc == 2)
-      return vm_post(argv[1], argv[2], argv[3], 0);
-   else if (argc == 3)
-      return vm_post(argv[1], argv[2], argv[3], atoi(argv[4]));
+   if (argc == 5)
+      return vm_post(argv[1], argv[2], argv[3], argv[4], 0);
+   else if (argc == 6)
+      return vm_post(argv[1], argv[2], argv[3], argv[4], 0);
    else {
-      puts("Usage: vmpost code vm resource address [port] [< input] [> output]\n"
+      puts("Usage: vmpost vm code resource address [port] [< input] [> output]\n"
            "   Connect a socket to a hypervm. \n"
            "     Address socket by either\n"
            "     * an AF_LOCAL pathname or\n"

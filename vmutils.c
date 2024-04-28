@@ -4,7 +4,7 @@ int copy_file(int infd, int outfd)
 {
    char buf[_SC_PAGESIZE];
    int nsend;
-   for(int n; ; ++n) {
+   for(int n=0;; n += nsend) {
       if ((nsend = read(infd, buf, sizeof buf)) < 0)
           ERR("copy_file read");
       OK("sendfd read");
@@ -20,7 +20,7 @@ int copy_file(int infd, int outfd)
 char* read_line(FILE* fp, int max, char buf[max]) {
    int n = 0;
    for (; n < max; ++n) {
-      c = getc(fp);
+      int c = getc(fp);
       if (c == EOF) {
          buf[n] = 0;
          return NULL;

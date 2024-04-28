@@ -11,26 +11,41 @@ endif
 .PHONY: all
 
 ifeq ($(SGX),1)
-all: hypervm vmclient vmexec hypc_python hypc-rust hypervm.manifest.sgx hypervm.sig
+all: hypervm vmexec vmpost hypvm-python hypvm-rust hypervm.manifest.sgx hypervm.sig
 CFLAGS += -DGRAMINE=gramine-sgx
-else
-all: hypervm vmclient hypc_python  hypc-rust hypervm.manifest
+else ifeq ($(SGX),0)
+all: hypervm vmexec vmpost hypvm-python hypvm-rust hypervm.manifest
 CFLAGS += -DGRAMINE=gramine-direct
+else
+all: hypervm vmexec vmpost hypvm-python hypervm.manifest
 endif
 
-hypervm: hypervm.o
+hypervm: hypervm.o vmutils.o
+	cc hypervm.o vmutils.o -o hypervm -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl  -lm -lm
 
 hypervm.o: hypervm.c
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c hypervm.c -o hypervm.o
 
-vmclient: vmclient.o
+vmutils.o: vmutils.c
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c vmutils.c -o vmutils.o
 
-vmclient.o: vmclient.c
+vmexec: vmexec.o vmutils.o
+	cc vmexec.o vmutils.o -o vmexec -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl  -lm -lm
 
-hypc_python: hypc_python.o
-	cc hypc_python.o -o hypc_python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
+vmexec.o: vmexec.c
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c vmexec.c -o vmexec.o
 
-hypc_python.o: hypc_python.c
-	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c hypc_python.c -o hypc_python.o
+vmpost: vmpost.o vmutils.o
+	cc vmpost.o vmutils.o -o vmpost -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl  -lm -lm
+
+vmpost.o: vmpost.c
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c vmpost.c -o vmpost.o
+
+hypvm-python: hypvm-python.o vmutils.o
+	cc hypvm-python.o -o hypvm-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
+
+hypvm-python.o: hypvm-python.c
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c hypvm-python.c -o hypvm-python.o
 
 hypervm.manifest: hypervm.manifest.template
 	gramine-manifest \
@@ -73,7 +88,7 @@ check: all
 
 .PHONY: clean
 clean:
-	$(RM) *.token *.sig *.manifest.sgx *.manifest vmclient.o vmclient hypervm.o hypervm hypc_python.o hypc_python OUTPUT
+	$(RM) *.token *.sig *.manifest.sgx *.manifest vmpost.o vmpost hypervm.o hypervm hypvm-python.o hypvm-python OUTPUT
 
 .PHONY: distclean
 distclean: clean

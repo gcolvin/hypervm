@@ -4,18 +4,6 @@
 // listens for a connection, and executes the program sent by
 // the client
 
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <sys/socket.h>
-#include <sys/un.h>
-#include <signal.h>
-#include <netinet/in.h>
-#include <arpa/inet.h>
-#include <unistd.h>
-#include <errno.h>
-#include <stdlib.h>
-#include <stdio.h>
-#include <string.h>
 #include "vmutils.h"
 #include "hypervm.h"
 
@@ -74,6 +62,10 @@ void hyper_vm(const char* program, const char* address, int port, int max)
 {
     OK("enter hypervm");
     OK(program);
+    
+    // sorcerer's apprentice limitation 
+    if (max == 0)
+       max = sysconf(_SC_NPROCESSORS_CONF);
 
     // zombie apocalypse prevention
     if (signal(SIGCHLD, SIG_IGN) == SIG_ERR)
@@ -91,7 +83,7 @@ void hyper_vm(const char* program, const char* address, int port, int max)
 
     // loop creating HyperVMs
     int connfd = 0;
-    for (int = n_proc = 0; n_proc < max; ++n_proc) {
+    for (int n_proc = 0; n_proc < max; ++n_proc) {
 
         // accept connection on listening socket
         if ((connfd = accept(sockfd, NULL, NULL)) == -1)
@@ -122,10 +114,10 @@ void hyper_vm(const char* program, const char* address, int port, int max)
             // optionally running in gramine/sgx enclave
             OK(program);
             #if defined(GRAMINE)
-               execl(GRAMINE,program, program, NULL);
+               execl("GRAMINE",program, program, NULL);
             #else
                execl(program, program, NULL);
-
+            #endif			
             // successful exec cannot return
             ERR("execl");
         }
@@ -135,9 +127,9 @@ void hyper_vm(const char* program, const char* address, int port, int max)
 int main (int argc, char **argv)
 {
     if (argc == 3)
-        hyper_vm(argv[1], argv[2], 0);
+        hyper_vm(argv[1], argv[2], 0, 0);
     else if (argc == 4)
-        hyper_vm(argv[1], argv[2], atoi(argv[3]));
+        hyper_vm(argv[1], argv[2], atoi(argv[3]), 0);
     else {
         fprintf(stderr,"\n"
             "Usage: hypervm program address [port]\n"
