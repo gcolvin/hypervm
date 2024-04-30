@@ -3,7 +3,7 @@
 FILE *fdopen(int fd, const char *mode);
 
 // create a socket and connect it to a local listener
-int vmconnect_local(const char* pathname)
+static int vmconnect_local(const char* pathname)
 {
    int sockfd;
    if ((sockfd = socket(AF_LOCAL, SOCK_STREAM, 0)) == -1)
@@ -26,7 +26,7 @@ int vmconnect_local(const char* pathname)
 }
 
 // create a socket and connect it to a listener on the internet
-int vmconnect_inet(const char* address, int port)
+static int vmconnect_inet(const char* address, int port)
 {
    int sockfd;
    if ((sockfd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
@@ -48,7 +48,7 @@ int vmconnect_inet(const char* address, int port)
    return sockfd;
 }
 
-void send_message(int sendfd, const char* vm, const char* code, const char* resource) {
+static void send_message(int sendfd, const char* vm, const char* code, const char* resource) {
 
       // write header and copy code to connected VM
       struct stat stats;
@@ -66,7 +66,7 @@ void send_message(int sendfd, const char* vm, const char* code, const char* reso
       copy_file(codefd, sendfd);
 }
 
-int receive_response(int recvfd) {
+static int receive_response(int recvfd) {
 
       // wait for response line
       const int max = 80;

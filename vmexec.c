@@ -51,7 +51,10 @@ static int read_header(char header[MAX_HEADER]) {
 
    int n = 0, empty = 0;
    char *p = header;
-   while (p = read_line(stdin, MAX_HEADER, p)) {
+   int max = MAX_HEADER;
+   while (n = read_line(stdin, max, p)) {
+      max -= n;
+      p += n;
       if (*p == '\n') {
          *p = 0;
          if (p - 1 >= header && *(p - 1) == '\r') {
@@ -98,7 +101,7 @@ static int copy_code(const struct header_fields *fields)
    if (code_file == NULL)
       return 0;
    while ((c = getchar()) != EOF) {
-      if (++n == len)
+      if (n++ == len)
          break;
       putc(c, code_file);
    }

@@ -7,7 +7,7 @@
 #include "vmutils.h"
 #include "hypervm.h"
 
-int bind_local(const char* pathname)
+static int bind_local(const char* pathname)
 {
     // use local sockets -- this works only on same machine
     int sockfd;
@@ -23,6 +23,7 @@ int bind_local(const char* pathname)
     struct sockaddr_un bind_addr;
     memset(&bind_addr, 0, sizeof(bind_addr));
     bind_addr.sun_family = AF_UNIX;
+
     strncpy(bind_addr.sun_path,
             pathname,
             sizeof(bind_addr.sun_path) - 1);
@@ -37,7 +38,7 @@ int bind_local(const char* pathname)
     return sockfd;
 }
 
-int bind_inet(const char* address, int port)
+static int bind_inet(const char* address, int port)
 {
     // use internet sockets
     int sockfd;
@@ -81,7 +82,7 @@ void hyper_vm(const char* program, const char* address, int port, int max)
         ERR("listen");
     OK("listen");
 
-    // loop creating HyperVMs
+    // loop creating VMs
     int connfd = 0;
     for (int n_proc = 0; n_proc < max; ++n_proc) {
 
@@ -117,7 +118,8 @@ void hyper_vm(const char* program, const char* address, int port, int max)
                execl("GRAMINE",program, program, NULL);
             #else
                execl(program, program, NULL);
-            #endif			
+            #endif
+		
             // successful exec cannot return
             ERR("execl");
         }

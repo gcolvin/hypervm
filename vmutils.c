@@ -17,13 +17,13 @@ int copy_file(int infd, int outfd)
    return 0;
 }
 
-char* read_line(FILE* fp, int max, char buf[max]) {
+int read_line(FILE* fp, int max, char buf[max]) {
    int n = 0;
    for (; n < max; ++n) {
       int c = getc(fp);
       if (c == EOF) {
          buf[n] = 0;
-         return NULL;
+         return 0;
       }
       if (c == '\n')
          break;
@@ -31,6 +31,7 @@ char* read_line(FILE* fp, int max, char buf[max]) {
          continue;
       buf[n] = c;
    }
+
    buf[n] = 0;
-   return buf + n;
+   return n;
 }

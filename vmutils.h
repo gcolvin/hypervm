@@ -1,3 +1,6 @@
+#ifndef VMUTILS_H
+#define VMUTILS_H
+
 // commonly needed include files
 //
 #include <errno.h>
@@ -20,17 +23,19 @@
 // very simple tracing and error reporting
 //
 #ifdef NDEBUG
-   #define OK(msg)
-   #define WARN(msg)
-   #define ERR(msg) (fprintf(stderr, "ERR  %s: %s", msg, strerror(errno)), \
-                     exit(EXIT_FAILURE))
+   #define OK(msg)   {}
+   #define WARN(msg) {}
+   #define ERR(msg)  (fprintf(stderr, "ERR  %s: %s", msg, strerror(errno)), \
+                      exit(EXIT_FAILURE))
 #else
-   #define OK(msg)    fprintf(stderr, "OK   %s", msg)
-   #define WARN(msg)  fprintf(stderr, "WARN %s: %s", msg, strerror(errno))
+   #define OK(msg)   fprintf(stderr, "OK   %s", msg)
+   #define WARN(msg) fprintf(stderr, "WARN %s: %s", msg, strerror(errno))
    #define ERR(msg)  (fprintf(stderr, "ERR  %s: %s", msg, strerror(errno)), \
                       exit(EXIT_FAILURE))
 #endif
 
 // why doesn't the standard library have something like these?
 int copy_file(int infd, int outfd);
-char* read_line(FILE* fp, int max, char buf[max]);
+int read_line(FILE* fp, int max, char buf[max]);
+
+#endif // VMUTILS_H
