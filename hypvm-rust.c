@@ -56,8 +56,9 @@ int hypc_rust(const char* rust_file) {
 /*
 Confession.  Copilot ported most of this from hypc_python to start with.
 
-First I changed up the naming and error handling conventions. Then I had to deal with
-overlooked error conditions and leaked resources.  It was especially clueless about
-temporary files.  TODO: Copilot defaulted the file descriptors for children. This is
-correct for calls to the compiler output, but not for the compiler itsef, which shouldn't use stdio.
+First I changed up the naming and error handling conventions. Then I had to
+deal with overlooked error conditions and leaked resources.  It was especially
+clueless about temporary files.  TODO: Copilot defaulted the file descriptors
+for children. This is correct for calls to the compiler output, but not for the
+compiler itsef, which shouldn't use stdio.
 */

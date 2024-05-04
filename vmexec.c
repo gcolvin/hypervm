@@ -129,8 +129,8 @@ static void post_message(char header[MAX_HEADER], struct header_fields *fields)
    printf("HTTP/1.1 202 Accepted\r\n\r\n");
 }
 
-// spawned by HyperVM to exec() code in specified VM
-void vm_exec()
+// spawned by HypqerVM to exec() code in specified VM
+int vm_exec()
 {
    char header[MAX_HEADER];
    struct header_fields fields;
@@ -144,10 +144,12 @@ void vm_exec()
    // successful exec does not returm
    printf("HTTP/1.1 500 Internal Server Error: %s\r\n\r\n", strerror(errno));
    ERR("execl");
+   
+   return EXIT_SUCCESS;
 }
 
-main()
+int main()
 {
-   vm_exec();
+   return vm_exec();
 }
 

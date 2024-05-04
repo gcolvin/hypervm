@@ -86,12 +86,12 @@ void hyper_vm(const char* program, const char* address, int port, int max)
     int connfd = 0;
     for (int n_proc = 0; n_proc < max; ++n_proc) {
 
-        // accept connection on listening socket
+        // accept new connection on listening socket
         if ((connfd = accept(sockfd, NULL, NULL)) == -1)
             ERR("accept");
         OK("accept");
 
-        // fork off a child process for program
+        // fork off a child process for program to handle connection
         pid_t pid = fork();
         if (pid < 0)
             ERR("fork");
@@ -111,11 +111,11 @@ void hyper_vm(const char* program, const char* address, int port, int max)
                 ERR("dup2 stdout");
             OK("dup stdio");
 
-            // child process becomes program file
+            // child process becomes process defined in program file
             // optionally running in gramine/sgx enclave
             OK(program);
             #if defined(GRAMINE)
-               execl("GRAMINE",program, program, NULL);
+               execl("GRAMINE", program, program, NULL);
             #else
                execl(program, program, NULL);
             #endif
@@ -144,10 +144,10 @@ int main (int argc, char **argv)
             "The default program for spawning Hypervms is vmexec, which\n"
             "reads an HTTP header from stdin to determine which VM to\n"
             "execute and how much code to read, then copies the code to \n"
-            "a local file which the VM execute.\n"
+            "a local file which the VM executes.\n"
             "\n"
        	);
-       exit(EXIT_FAILURE);
+        exit(EXIT_FAILURE);
     }
 }
 

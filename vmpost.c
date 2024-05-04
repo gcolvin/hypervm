@@ -48,21 +48,21 @@ static int vmconnect_inet(const char* address, int port)
    return sockfd;
 }
 
-static void send_message(int sendfd, const char* vm, const char* code, const char* resource) {
+static void send_message(int sendfd, const char* vm, const char* code, const char* path) {
 
-      // write header and copy code to connected VM
+	  // be sure we can access code file
       struct stat stats;
       int codefd = open(code, O_RDONLY);
-      
       if (codefd < 0)
          ERR("codefd open");
       if (fstat(codefd, &stats))
          ERR("fstat");
          
+       // write header and copy code to connected VM
       printf("POST %s HTTP/1.1\r\n"
              "content-type: application/x-hypc-%s\r\n"
              "content-length: %ld\r\n\r\n\r\n",
-             resource, vm, stats.st_size);
+             path, vm, stats.st_size);
       copy_file(codefd, sendfd);
 }
 
@@ -82,7 +82,7 @@ static int receive_response(int recvfd) {
       return EXIT_SUCCESS;
 }
 
-int vm_post(const char* vm, const char* code, const char* resource,
+int vm_post(const char* vm, const char* code, const char* path,
          const char* address, int port)
 {
    OK("enter vm_post");
@@ -112,7 +112,7 @@ int vm_post(const char* vm, const char* code, const char* resource,
          ERR("recvfd close");
 
       // send message
-      send_message(sendfd, vm, code, resource);
+      send_message(sendfd, vm, code, path);
 
       // stream stdin to connected VM
       copy_file(STDIN_FILENO, sendfd);
@@ -152,11 +152,12 @@ int main(int argc, char* argv[])
    else if (argc == 6)
       return vm_post(argv[1], argv[2], argv[3], argv[4], 0);
    else {
-      puts("Usage: vmpost vm code resource address [port] [< input] [> output]\n"
+      puts("Usage: vmpost vm code path address [port] [< input] [> output]\n"
            "   Connect a socket to a hypervm. \n"
            "     Address socket by either\n"
            "     * an AF_LOCAL pathname or\n"
            "     * an AF_INET IP address (dotted decimal) and port number.\n"
+           "   Copy code in file to path to resource on server.
            "   Asynchronously copy stdio to and from the socket.\n");
       exit(EXIT_FAILURE);
    }
