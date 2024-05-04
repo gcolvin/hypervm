@@ -5,7 +5,7 @@ GRAMINE_LOG_LEVEL = debug
 CFLAGS += -Og -g
 else
 GRAMINE_LOG_LEVEL = error
-CFLAGS += -O3
+CFLAGS += -O3 -NDEBUG
 endif
 
 .PHONY: all
@@ -23,29 +23,29 @@ endif
 hypervm: hypervm.o vmutils.o
 	cc hypervm.o vmutils.o -o hypervm -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl  -lm -lm
 
-hypervm.o: hypervm.c
-	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c hypervm.c -o hypervm.o
+hypervm.o: hypervm.c vmutils.h
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypervm.c -o hypervm.o
 
-vmutils.o: vmutils.c
-	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c vmutils.c -o vmutils.o
+vmutils.o: vmutils.c vmutils.h
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c vmutils.c -o vmutils.o
 
 vmexec: vmexec.o vmutils.o
 	cc vmexec.o vmutils.o -o vmexec -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl  -lm -lm
 
-vmexec.o: vmexec.c
-	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c vmexec.c -o vmexec.o
+vmexec.o: vmexec.c vmutils.h
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c vmexec.c -o vmexec.o
 
 vmpost: vmpost.o vmutils.o
 	cc vmpost.o vmutils.o -o vmpost -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl  -lm -lm
 
-vmpost.o: vmpost.c
-	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c vmpost.c -o vmpost.o
+vmpost.o: vmpost.c vmutils.h
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c vmpost.c -o vmpost.o
 
 hypvm-python: hypvm-python.o vmutils.o
 	cc hypvm-python.o -o hypvm-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
 
-hypvm-python.o: hypvm-python.c
-	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security  -DNDEBUG -fwrapv -Wall -c hypvm-python.c -o hypvm-python.o
+hypvm-python.o: hypvm-python.c vmutils.h
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypvm-python.c -o hypvm-python.o
 
 hypervm.manifest: hypervm.manifest.template
 	gramine-manifest \
