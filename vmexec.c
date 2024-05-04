@@ -1,14 +1,14 @@
 //
 // All HTTP messages required by the HyperVM per se are handled here.
 //
-// Executes the <rm_source code> in an HTTP POST message with the given <VM>:
+// Executes the <source code> in an HTTP POST message with the given <VM>:
 //
 //   POST <code-path>-> HTTP/1.1
 //   [content-type: application/x-<vm>]
 //   [content-length: <n-bytes>]
 //
 //
-//    <rm_source code>
+//    <source code>
 //
 // Responds with
 //
@@ -23,7 +23,7 @@
 // * field order matters
 // * whitespace matters
 // * case matters,
-// * rm_some invalid names might parse OK
+// * some invalid names might parse OK
 // * both /n or /r/n end lines and two empty lines end header
 // * Content-Length of -1 reads to end of input
 static const char headerx[] =
@@ -93,7 +93,7 @@ static int parse_header(char header[MAX_HEADER], struct header_fields *fields)
    return 1;
 }
 
-// copy parsed message contents to rm_source code file
+// copy parsed message contents to source code file
 static int copy_code(const struct header_fields *fields)
 {
    int c = 0, n = 0, len = atoi(fields->length);

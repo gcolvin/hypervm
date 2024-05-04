@@ -5,7 +5,7 @@ GRAMINE_LOG_LEVEL = debug
 CFLAGS += -Og -g
 else
 GRAMINE_LOG_LEVEL = error
-CFLAGS += -O3 -NDEBUG
+CFLAGS += -O3 -DNDEBUG
 endif
 
 .PHONY: all

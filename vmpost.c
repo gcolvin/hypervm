@@ -1,14 +1,12 @@
 #include "vmutils.h"
 
-FILE *fdopen(int fd, const char *mode);
-
 // create a socket and connect it to a local listener
 static int vmconnect_local(const char* pathname)
 {
    int sockfd;
    if ((sockfd = socket(AF_LOCAL, SOCK_STREAM, 0)) == -1)
-      ERR("socket");
-   OK("socket");
+      ERR("socket local");
+   OK("socket local");
 
    struct sockaddr_un connect_addr;
    memset(&connect_addr, 0, sizeof(connect_addr));
@@ -30,8 +28,8 @@ static int vmconnect_inet(const char* address, int port)
 {
    int sockfd;
    if ((sockfd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
-      ERR("socket");
-   OK("socket");
+      ERR("socket inet");
+   OK("socket inet");
 
    struct sockaddr_in connect_addr;
    memset(&connect_addr, 0, sizeof(connect_addr));
@@ -150,14 +148,14 @@ int main(int argc, char* argv[])
    if (argc == 5)
       return vm_post(argv[1], argv[2], argv[3], argv[4], 0);
    else if (argc == 6)
-      return vm_post(argv[1], argv[2], argv[3], argv[4], 0);
+      return vm_post(argv[1], argv[2], argv[3], argv[4], atoi(argv[5]));
    else {
       puts("Usage: vmpost vm code path address [port] [< input] [> output]\n"
            "   Connect a socket to a hypervm. \n"
            "     Address socket by either\n"
            "     * an AF_LOCAL pathname or\n"
            "     * an AF_INET IP address (dotted decimal) and port number.\n"
-           "   Copy code in file to path to resource on server.
+           "   Copy code in file to path to resource on server.\n"
            "   Asynchronously copy stdio to and from the socket.\n");
       exit(EXIT_FAILURE);
    }
