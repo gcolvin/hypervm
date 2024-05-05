@@ -19,22 +19,36 @@
 
 #include "vmutils.h"
 
-// parse header by abusing regex -- not worth the effort to fully comply
+// parse header by abusing regex -- not yet worth the effort to fully comply
 // * field order matters
 // * whitespace matters
-// * case matters,
+// * case matters
 // * some invalid names might parse OK
-// * both /n or /r/n end lines and two empty lines end header
+// * either \n or \r\n end lines and empty line ends header
 // * Content-Length of -1 reads to end of input
-static const char headerx[] =
-   "POST +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) HTTP/1.1\n"
-   "content-type: application/x-([0-9a-zA-Z_-]+)\n"
-   "content-length: ([0-9])+\n"
-   "\n"
-   "\n";
+static const char regex_post[] =
+   "POST +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) HTTP/1.1\r\n"
+   "content-type: application/x-([0-9a-zA-Z_-]+)\r\n"
+   "content-length: ([0-9])+\r\n"
+   "\r\n";
 
-// header can't be meaningfully bigger than this
-static const int MAX_HEADER = 111 + FILENAME_MAX - 25 + FILENAME_MAX - 17 + 13 - 8;
+static const char regex_put[] =
+   "GET +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) HTTP/1.1\r\n"
+   "content-type: application/x-([0-9a-zA-Z_-]+)\r\n"
+   "content-length: ([0-9])+\r\n"
+   "\r\n";
+
+static const char regex_get[] =
+   "GET +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) HTTP/1.1\r\n"
+   "\r\n";
+
+static const char regex_delete[] =
+   "DELETE +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) HTTP/1.1\r\n"
+   "connnection: close\r\n"
+   "\r\n";
+
+/header can't be bigger than this for a URI, two numbers, and a bit of text
+static const int MAX_HEADER = 3*FILENAME_MAX;
 
 // fields are parsed as pointers into or copies of header content
 struct header_fields {
@@ -42,26 +56,29 @@ struct header_fields {
    char *file;
    char *vm;
    char *length;
+};
+struct header_paths {
    char code_path[FILENAME_MAX];
    char vm_path[FILENAME_MAX];
+   char vm_name[FILENAME_MAX];
 };
-
-// two empty lines mark end of header
-static int read_header(char header[MAX_HEADER]) {
-
-   int n = 0, empty = 0;
+// empty line marks end of header
+static int read_header(char header[MAX_HEADER])
+{
+   int n = 0;
    char *p = header;
    int max = MAX_HEADER;
-   while (n = read_line(stdin, max, p)) {
+   for (int i=0; n = read_line(stdin, max, p); ++i) {
       max -= n;
       p += n;
+      if (*p == '\r') {
+         *p = 0;
+         break;
+      }
       if (*p == '\n') {
          *p = 0;
-         if (p - 1 >= header && *(p - 1) == '\r') {
-            *p = 0;
-            if (empty++)
-               break;
-         }
+         if (i == 0)
+            return n;
       }
    }
    if (ferror(stdin))
@@ -72,9 +89,9 @@ static int read_header(char header[MAX_HEADER]) {
 // parse fields from header
 static int parse_header(char header[MAX_HEADER], struct header_fields *fields)
 {
-   regex_t messagex;
+   regex_t messagex = {};
    int err;
-   err = regcomp(&messagex, headerx, REG_EXTENDED);
+   err = regcomp(&messagex, regex_post, REG_EXTENDED);
    if (err)
       return 0;
    regmatch_t match[4];
@@ -88,14 +105,15 @@ static int parse_header(char header[MAX_HEADER], struct header_fields *fields)
    fields->vm     = header + match[2].rm_so; header[match[2].rm_eo] = 0;
    fields->length = header + match[3].rm_so; header[match[3].rm_eo] = 0;
 
-   snprintf(fields->code_path, FILENAME_MAX, "%s/%s",fields->path, fields->file);
-   snprintf(fields->vm_path, FILENAME_MAX, "/hypercycle/bin/%s",fields->vm);
    return 1;
 }
 
-// copy parsed message contents to source code file
-static int copy_code(const struct header_fields *fields)
+// copy parsed message contents to paths and source code file
+static int copy_code(const struct header_fields *fields, struct header_paths *paths)
 {
+   snprintf(paths->code_path, FILENAME_MAX, "%s/%s",fields->path, fields->file);
+   snprintf(paths->vm_path, FILENAME_MAX, "/hypercycle/bin/%s",fields->vm);
+   snprintf(paths->vm_name, FILENAME_MAX, "%s",fields->vm);
    int c = 0, n = 0, len = atoi(fields->length);
    FILE* code_file = fopen(fields->code_path,"w");
    if (code_file == NULL)
@@ -112,34 +130,35 @@ static int copy_code(const struct header_fields *fields)
 
 // parse message fields and copy code for execution
 // send appropriate HTTP responses for errors or success
-static void post_message(char header[MAX_HEADER], struct header_fields *fields)
+static void post_message(struct header_paths *paths)
 {
+   char header[MAX_HEADER];
+   struct header_fields fields = {};
+
    if (read_header(header) == 0) {
       printf("HTTP/1.1 400 Bad Request %s\r\n\r\n", strerror(errno));
       ERR("read_header");
    }
-   if (parse_header(header, fields) == 0) {
+   if (parse_header(header, &fields) == 0) {
       printf("HTTP/1.1 400 Bad Request\r\n\r\n");
       ERR("parse_header");
    }
-   if (copy_code(fields) == 0) {
+   if (copy_code(fields, &paths) == 0) {
       printf("HTTP/1.1 404 Not Found: %s\r\n\r\n", strerror(errno));
       ERR("copy_code");
    }
    printf("HTTP/1.1 202 Accepted\r\n\r\n");
 }
 
-// spawned by HypqerVM to exec() code in specified VM
+// spawned by HyperVM to exec() code in specified VM
 int vm_exec()
 {
-   char header[MAX_HEADER];
-   struct header_fields fields;
-
    // prepare message for execution
-   post_message(header, &fields);
+   static struct header_paths paths = {};
+   post_message(&paths);
 
    // become VM process to exec code
-   execl(fields.vm_path, fields.vm, fields.code_path, NULL);
+   execl(paths.vm_path, paths.vm_name, paths.code_path, NULL);
 
    // successful exec does not returm
    printf("HTTP/1.1 500 Internal Server Error: %s\r\n\r\n", strerror(errno));
