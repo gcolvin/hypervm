@@ -11,13 +11,13 @@ endif
 .PHONY: all
 
 ifeq ($(SGX),1)
-all: hypervm vmexec vmpost hypvm-python hypvm-rust hypervm.manifest.sgx hypervm.sig
+all: hypervm vmexec vmpost runpython runrust hypervm.manifest.sgx hypervm.sig
 CFLAGS += -DGRAMINE=gramine-sgx
 else ifeq ($(SGX),0)
-all: hypervm vmexec vmpost hypvm-python hypvm-rust hypervm.manifest
+all: hypervm vmexec vmpost runpython runrust hypervm.manifest
 CFLAGS += -DGRAMINE=gramine-direct
 else
-all: hypervm vmexec vmpost hypvm-python hypervm.manifest
+all: hypervm vmexec vmpost runpython hypervm.manifest
 endif
 
 hypervm: hypervm.o vmutils.o
@@ -41,11 +41,11 @@ vmpost: vmpost.o vmutils.o
 vmpost.o: vmpost.c vmutils.h
 	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c vmpost.c -o vmpost.o
 
-hypvm-python: hypvm-python.o vmutils.o
-	cc hypvm-python.o -o hypvm-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
+runpython: runpython.o vmutils.o
+	cc runpython.o -o runpython -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
 
-hypvm-python.o: hypvm-python.c vmutils.h
-	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypvm-python.c -o hypvm-python.o
+runpython.o: runpython.c vmutils.h
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c runpython.c -o runpython.o
 
 hypervm.manifest: hypervm.manifest.template
 	gramine-manifest \
@@ -88,7 +88,7 @@ check: all
 
 .PHONY: clean
 clean:
-	$(RM) *.token *.sig *.manifest.sgx *.manifest vmpost.o vmpost hypervm.o hypervm hypvm-python.o hypvm-python OUTPUT
+	$(RM) *.token *.sig *.manifest.sgx *.manifest vmpost.o vmpost hypervm.o hypervm runpython.o runpython OUTPUT
 
 .PHONY: distclean
 distclean: clean

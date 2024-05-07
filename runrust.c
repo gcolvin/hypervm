@@ -6,7 +6,7 @@
 
 extern char **environ;
 
-int hypc_rust(const char* rust_file) {
+int run_rust(const char* rust_file) {
 
    // open the input file and unlink so it will be gone when the process is
    int in_fd = open(rust_file, O_RDONLY);
@@ -53,10 +53,13 @@ int hypc_rust(const char* rust_file) {
    return EXIT_SUCCESS;
 }
 
+int main(int argc, char **argv) {
+   return run_rust(argv[1]);
+
 /*
 Confession.  Copilot ported most of this from hypc_python to start with.
 
-First I changed up the naming and error handling conventions. Then I had to
+Then I changed up the naming and error handling conventions. Then I had to
 deal with overlooked error conditions and leaked resources.  It was especially
 clueless about temporary files.  TODO: Copilot defaulted the file descriptors
 for children. This is correct for calls to the compiler output, but not for the

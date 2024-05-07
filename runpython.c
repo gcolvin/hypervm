@@ -2,7 +2,7 @@
 #include <Python.h>
 #include "vmutils.h"
 
-int hypvm_python(const char* python_file)
+int run_python(const char* python_file)
 {
    // open the program file and unlink so it will be gone when process is
    FILE *fp = fopen(python_file, "r");
@@ -22,5 +22,5 @@ int hypvm_python(const char* python_file)
 }
 
 int main(int argc, char **argv) {
-   return hypvm_python(argv[1]);
+   return run_python(argv[1]);
 }
