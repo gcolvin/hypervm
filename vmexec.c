@@ -32,22 +32,7 @@ static const char regex_post[] =
    "content-length: ([0-9])+\r\n"
    "\r\n";
 
-static const char regex_put[] =
-   "GET +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) HTTP/1.1\r\n"
-   "content-type: application/x-([0-9a-zA-Z_-]+)\r\n"
-   "content-length: ([0-9])+\r\n"
-   "\r\n";
-
-static const char regex_get[] =
-   "GET +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) HTTP/1.1\r\n"
-   "\r\n";
-
-static const char regex_delete[] =
-   "DELETE +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) HTTP/1.1\r\n"
-   "connnection: close\r\n"
-   "\r\n";
-
-/header can't be bigger than this for a URI, two numbers, and a bit of text
+// should be more than enough for a URI, two numbers, and a bit of text
 static const int MAX_HEADER = 3*FILENAME_MAX;
 
 // fields are parsed as pointers into or copies of header content
@@ -62,6 +47,7 @@ struct header_paths {
    char vm_path[FILENAME_MAX];
    char vm_name[FILENAME_MAX];
 };
+
 // empty line marks end of header
 static int read_header(char header[MAX_HEADER])
 {
@@ -73,7 +59,7 @@ static int read_header(char header[MAX_HEADER])
       p += n;
       if (*p == '\r') {
          *p = 0;
-         break;
+         continue;
       }
       if (*p == '\n') {
          *p = 0;
@@ -163,8 +149,6 @@ int vm_exec()
    // successful exec does not returm
    printf("HTTP/1.1 500 Internal Server Error: %s\r\n\r\n", strerror(errno));
    ERR("execl");
-   
-   return EXIT_SUCCESS;
 }
 
 int main()
