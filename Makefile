@@ -11,13 +11,13 @@ endif
 .PHONY: all
 
 ifeq ($(SGX),1)
-all: hypervm vmexec vmpost runpython runrust hypervm.manifest.sgx hypervm.sig
+all: hypervm vmexec vmpost hypc-python hypervm.manifest.sgx hypervm.sig
 CFLAGS += -DGRAMINE=gramine-sgx
 else ifeq ($(SGX),0)
-all: hypervm vmexec vmpost runpython runrust hypervm.manifest
+all: hypervm vmexec vmpost hypc-python hypervm.manifest
 CFLAGS += -DGRAMINE=gramine-direct
 else
-all: hypervm vmexec vmpost runpython hypervm.manifest
+all: hypervm vmexec vmpost hypc-python hypervm.manifest
 endif
 
 hypervm: hypervm.o vmutils.o
@@ -41,11 +41,11 @@ vmpost: vmpost.o vmutils.o
 vmpost.o: vmpost.c vmutils.h
 	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c vmpost.c -o vmpost.o
 
-runpython: runpython.o vmutils.o
-	cc runpython.o -o runpython -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
+hypc-python: hypc-python.o vmutils.o
+	cc hypc-python.o -o hypc-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
 
-runpython.o: runpython.c vmutils.h
-	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c runpython.c -o runpython.o
+hypc-python.o: hypc-python.c vmutils.h
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypc-python.c -o hypc-python.o
 
 hypervm.manifest: hypervm.manifest.template
 	gramine-manifest \
@@ -88,7 +88,7 @@ check: all
 
 .PHONY: clean
 clean:
-	$(RM) *.token *.sig *.manifest.sgx *.manifest vmpost.o vmpost hypervm.o hypervm runpython.o runpython OUTPUT
+	$(RM) *.token *.sig *.manifest.sgx *.manifest vmpost.o vmpost hypervm.o hypervm hypc-python.o hypc-python OUTPUT
 
 .PHONY: distclean
 distclean: clean
