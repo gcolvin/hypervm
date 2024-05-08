@@ -19,13 +19,12 @@
 
 #include "vmutils.h"
 
-// parse header by abusing regex -- not yet worth the effort to fully comply
+// parse header by abusing regex -- not yet worth effort to fully comply with RFC
 // * field order matters
 // * whitespace matters
 // * case matters
 // * some invalid names might parse OK
 // * either \n or \r\n end lines and empty line ends header
-// * Content-Length of -1 reads to end of input
 static const char regex_post[] =
    "POST +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) HTTP/1.1\r\n"
    "Content-Type: application/x-([0-9a-zA-Z_-]+)\r\n"
@@ -136,7 +135,7 @@ static void post_message(struct header_paths *paths)
    printf("HTTP/1.1 202 Accepted\r\n\r\n");
 }
 
-// spawned by HyperVM to exec() code in specified VM
+// forked by HyperVM to exec() code in specified VM
 int vm_exec()
 {
    // prepare message for execution

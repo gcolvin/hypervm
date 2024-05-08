@@ -1,17 +1,17 @@
 # The _HyperVM_
 
-A _HyperVM_ is not a _VM_.  It is a server of _VMs_.  Which `_VM_s`?  A _VMs_ can be any program meeting the simple requirement of connecting with a compatible client via a socket.
+A _HyperVM_ is not a _VM_.  It is a server of _VMs_.  Which _VMs_?  A _VM_ can be any program meeting the simple requirement of connecting with a compatible client via a socket.  Yes, that simple, though most will actually execute computer programs.
 
-A _HyperVM_ receives one message with embedded code from each client and spawns a _VM_ to execute the code. _VMs_ for different languages and purposes are easily supported -- we are beginning with Python and Rust.
+A _HyperVM_ receives one message with embedded code from each client and spawns a _VM_ to execute the code. _VMs_ for different languages and purposes are east to support -- we are beginning with Python and Rust.
 
 The execution of a _VM_ is intended to be (reasonably) secure when embedded in a libOS, lifted into a trusted execution environment, and run on a hypervisor.  We will begin with the Gramine libOS, SGX enclaves, and the KVM hypervisor, typically delivered as a Docker.
 
 To simplify a little, a _HyperVM_:
 * Loops listening for connection requests.
 * Accepts connections from clients on a socket.
-* Forks a child process to handle each connection to a _VM_.
+* Creates a child process to handle each connection to a _VM_.
 
-The child process:
+A child process:
 * Maps its connected socket to `stdio` such that
   * reading from `stdin` receives data from the socket and
   * writing to `stdout` sends data to the socket.
@@ -22,10 +22,10 @@ The child process:
 
 ## HTTP Requests
 
-To begin a session, a _HyperVM client_ sends a message to the _HyperVM_ on a connected socket:  an `HTTP POST`.  For example, 
+To begin a session, a _HyperVM client_ sends a message to the _HyperVM_ on a connected socket:  an `HTTP POST`.  For example,
 ```
    POST /brain/trust/stupid.rs HTTP/1.1
-   Content-Type: application/x-hypvm-rust
+   Content-Type: application/x-hypc-rust
    Content-Length: 43
 
    fn main() {
@@ -40,7 +40,7 @@ A _VM_ will, just prior to executing the program, respond with
 ```
    HTTP/1.1 202 Accepted
 ```
-or an error code.  A `202` only means that the server has successfuly read and preprocessed the message and submitted the embedded code for execution. _Not_ that the code executed successfully, or at all.
+or an error code.  A `202` here only means that the server has successfuly read and preprocessed the message and submitted the embedded code for execution, _not_ that the code executed successfully, or at all.
 
 ## Virtual Machines
 
@@ -52,7 +52,7 @@ When the _VM_ starts, the socket that connected the client to the _HyperVM_ rema
  * Receive and respond to further messages on the socket.  E.g. for communicating with the node manager, or via the node manager with other nodes.
  * Write results to `stdout` for so long as there is data to read and process on `stdin`, then halt.  E.g. for preprocessing or postprocessing data on the wire.
  * Any other protocol that can be implemented on sockets.
- 
+
 That is to say again, any program meeting the simple requirement of reading from `stdin` and writing to `stdout` can be used as a _VM_ given a compatible client.
 
 # Building and Testing
