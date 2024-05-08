@@ -28,8 +28,8 @@
 // * Content-Length of -1 reads to end of input
 static const char regex_post[] =
    "POST +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) HTTP/1.1\r\n"
-   "content-type: application/x-([0-9a-zA-Z_-]+)\r\n"
-   "content-length: ([0-9])+\r\n"
+   "Content-Type: application/x-([0-9a-zA-Z_-]+)\r\n"
+   "Content-Length: ([0-9])+\r\n"
    "\r\n";
 
 // should be more than enough for a URI, two numbers, and a bit of text
