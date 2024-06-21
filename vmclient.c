@@ -1,3 +1,18 @@
+//
+// this is a pass-through client for the hypervm
+//
+// it connects a socket to a hypervm via a pathname or internet address
+
+const char USAGE[] =
+   "Usage: vmclient vm code path address [port] [< input] [> output]\n"
+   "\n"
+   "   Connect a socket to a hypervm. \n"
+   "     Address socket by either\n"
+   "     * an AF_LOCAL pathname or\n"
+   "     * an AF_INET IP address (dotted decimal) and port number.\n"
+   "   Copy code in file to path to resource on server.\n"
+   "   Asynchronously copy stdio to and from the socket.\n";
+
 #include "vmutils.h"
 
 // create a socket and connect it to a local listener
@@ -6,7 +21,7 @@ static int vmconnect_local(const char* pathname)
    int sockfd;
    if ((sockfd = socket(AF_LOCAL, SOCK_STREAM, 0)) == -1)
       ERR("socket local");
-   OK("socket local");
+   OK("socket loc al");
 
    struct sockaddr_un connect_addr;
    memset(&connect_addr, 0, sizeof(connect_addr));
@@ -55,35 +70,35 @@ static void send_message(int sendfd, const char* vm, const char* code, const cha
          ERR("codefd open");
       if (fstat(codefd, &stats))
          ERR("fstat");
-         
+
        // write header and copy code to connected VM
       printf("POST %s HTTP/1.1\r\n"
              "Content-Type: application/x-hypc-%s\r\n"
-             "Content-Length: %ld\r\n\r\n\r\n",
+             "Content-Length: %lld\r\n\r\n\r\n",
              path, vm, stats.st_size);
-      copy_file(codefd, sendfd);
+      copy_file(codefd, sendfd, 0);
 }
 
 static int receive_response(int recvfd) {
 
       // wait for response line
-      const int max = 80;
+      const int max = FILENAME_MAX;
       char response[max];
-      FILE *fp = fdopen(recvfd, "r");     
-      read_line(fp, max, response);
-      
-      if (fclose(fp) != 0)
-         ERR("receive_response fclose");
+      if (read_line(recvfd, max, response) < 0)
+         ERR("receive_response read_line");
+
+      if (close(recvfd) != 0)
+         ERR("receive_response close");
       if (strstr(response, "HTTP/1.1 202 Accepted") != response)
          return EXIT_FAILURE;
 
       return EXIT_SUCCESS;
 }
 
-int vm_post(const char* vm, const char* code, const char* path,
+int vm_client(const char* vm, const char* code, const char* path,
          const char* address, int port)
 {
-   OK("enter vm_post");
+   OK("enter vm_client");
    int sockfd;
    if (port == 0)
       sockfd = vmconnect_local(address);
@@ -101,7 +116,7 @@ int vm_post(const char* vm, const char* code, const char* path,
    pid_t pid = fork();
    if (pid < 0) {
       ERR("fork");
-  
+
    } else if (pid > 0) {
 
       OK("parent fork");
@@ -113,11 +128,11 @@ int vm_post(const char* vm, const char* code, const char* path,
       send_message(sendfd, vm, code, path);
 
       // stream stdin to connected VM
-      copy_file(STDIN_FILENO, sendfd);
+      copy_file(STDIN_FILENO, sendfd, -1);
 
       if (shutdown(sendfd, SHUT_WR) == 0 && errno != ENOTCONN)
          ERR("sendfd shutdown");
-         
+
       OK("parent done");
 
    } else {
@@ -132,7 +147,8 @@ int vm_post(const char* vm, const char* code, const char* path,
          ERR("receive_response");
 
       // stream connected VM to stdout
-      copy_file(recvfd, STDOUT_FILENO);
+      if (copy_file(recvfd, STDOUT_FILENO, -1) < 0)
+         ERR("copy_file");
 
       if (close(recvfd))
          ERR("recvfd close");
@@ -142,21 +158,14 @@ int vm_post(const char* vm, const char* code, const char* path,
    return EXIT_SUCCESS;
 }
 
-// test client
 int main(int argc, char* argv[])
 {
    if (argc == 5)
-      return vm_post(argv[1], argv[2], argv[3], argv[4], 0);
+      return vm_client(argv[1], argv[2], argv[3], argv[4], 0);
    else if (argc == 6)
-      return vm_post(argv[1], argv[2], argv[3], argv[4], atoi(argv[5]));
+      return vm_client(argv[1], argv[2], argv[3], argv[4], atoi(argv[5]));
    else {
-      puts("Usage: vmpost vm code path address [port] [< input] [> output]\n"
-           "   Connect a socket to a hypervm. \n"
-           "     Address socket by either\n"
-           "     * an AF_LOCAL pathname or\n"
-           "     * an AF_INET IP address (dotted decimal) and port number.\n"
-           "   Copy code in file to path to resource on server.\n"
-           "   Asynchronously copy stdio to and from the socket.\n");
+      puts(USAGE);
       exit(EXIT_FAILURE);
    }
 }

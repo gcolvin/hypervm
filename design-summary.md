@@ -1,21 +1,20 @@
 # Security Layers
 
-After a long, detailed discussion with Copilot I asked it to summarize our work.  With some light editing it did OK.
+After a long, detailed discussion with Copilot I asked it to summarize our work.  With some light editing for style and correctness it did OK.
 
 ## 1:37 PM
 
-So ... We are building a system to run multiple untrusted applications as safely as we can.  To that end we are building the system in layers of "defense in depth."  Every application on a machine shares an Ubuntu Host OS, and has its own stack of security layers.  There are security implications for each of these layers, which Copilot summarizes as follows:
- 
+So ... We are building a system to run multiple untrusted applications as safely as we can.  To that end we are building the system in layers of "defense in depth."  There are security implications for each of these layers, which Copilot summarizes as follows:
 
 ### Copilot, 1:37 PM
 
 Certainly! Here's a summary of the security layers in each Hypercycle node.
 
-1) Ubuntu Host OS: This is the foundation, the walls, the watchtowers, the watch,  the gates, and the guard. An attacker must surmount all of these to breach the security perimeter of a machine.
+1) Host OS: This is the foundation, the walls, the watchtowers, the gates, and the guards. An attacker must surmount all of these to breach the security perimeter of a machine.
 
 2) KVM Hypervisors: Think of these as a series of buildings within the OS walls. Each building (virtual machine) is separate; if a thief gets into one, the others remain locked tight. KVM ensures that each building can only be accessed with the right keys, keeping them secure.
 
-3) Ubuntu Guest OS. The interior security perimeter for each building. It's tailored to protect the specific assets inside, with its own set of locks and alarms.
+3) Guest OS. The interior security perimeter for each building. It's tailored to protect the specific assets inside, with its own set of locks and alarms.
 
 4) Docker: These are sealed containers inside each building. They keep the contents safe and separate from everything else in the building. If something spills in one container, it doesn't affect the others.
 
@@ -23,13 +22,13 @@ Certainly! Here's a summary of the security layers in each Hypercycle node.
 
 6) TEE: the Trusted Execution Environments of SGX are like cryptographic samurai. They ensure that even if someone breaches a building and a container, a sharp koan of steel renders the contents of the container inexplicable and its execution axiomatic.
 
-7) Applications: The actual work being done. We have these layers of security to ensure that the work can go on without interference from internal or external  threats.
+7) Applications: The actual work being done. We have these layers of security to ensure that the work can go on without interference from internal or external threats.
 
 For a Hypercycle Node the major applications are AIMs and VMs.
 a) Artificial Intelligence Machines are configured at deployment time to handle data and computation and
-b) Virtual Machines to are configred at runtime to manage financial services and runtime commnication between other machines.
+b) Virtual Machines are configred at runtime to manage financial services and runtime commnication between other machines.
 
-Each layer adds its own protection, making it harder for attackers to reach the core where the critical work happens. It's a comprehensive approach that secures the system from the ground up.the mane
+Each layer adds its own protection, making it harder for attackers to reach the core where the critical work happens. It's a comprehensive approach that secures the system from the ground up.
 
 ## 1:47 PM
 
@@ -40,11 +39,11 @@ Nice! Can we now go back over the layers in a bit more detail, so that the vario
 
 Absolutely, let's delve into each layer with a bit more detail for your programming team:
 
-1) Ubuntu Host OS: This is the base operating system that manages all the hardware resources of the machine. It's responsible for the execution of all programs, including the KVM hypervisor. Security-wise, it provides features like AppArmor for application security, regular security updates, and a strong user permission model to prevent unauthorized access.
+1) Linux Host OS: This is the base operating system that manages all the hardware resources of the machine. It's responsible for the execution of all programs, including the KVM hypervisor. Security-wise, it provides features like AppArmor for application security, regular security updates, and a strong user permission model to prevent unauthorized access.
 
 2) KVM Hypervisor: KVM turns the Linux kernel into a hypervisor, allowing you to run multiple virtual machines (VMs) on a single physical server. Each VM is completely isolated from the others, providing security through separation. KVM also leverages hardware virtualization features for enhanced performance and security.
 
-3) Ubuntu Guest OS: Each VM runs its own guest OS, which can be Ubuntu or any other Linux distribution or supported operating system. The guest OS has its own kernel, system libraries, and applications, and is isolated from the host OS and other VMs. This layer is crucial for maintaining the security and stability of each application environment.
+3) Linux Guest OS: Each VM runs its own guest OS. The guest OS has its own kernel, system libraries, and applications, and is isolated from the host OS and other VMs. This layer is crucial for maintaining the security and stability of each application environment.
 
 4) Docker: Docker containers run on top of the guest OS, providing a lightweight and portable way to package applications and their dependencies. Containers are isolated from each other and the underlying OS, reducing the risk of conflicts and security breaches. Docker also allows for easy version control and rapid deployment of applications.
 
@@ -66,11 +65,11 @@ This is great!  Thanks.  One more time, at the level that the security team need
 
 For the security team, it's essential to understand the intricacies of each layer's security mechanisms and potential vulnerabilities. Here's a detailed breakdown:
 
-1) Ubuntu Host OS: The host OS is the first line of defense. It should be hardened, patched, and configured according to best security practices. The security team should ensure that only necessary services are running and that user privileges are tightly controlled. Regular vulnerability scanning and intrusion detection systems should be in place to detect and respond to threats.
+1) Linux Host OS: The host OS is the first line of defense. It should be hardened, patched, and configured according to best security practices. The security team should ensure that only necessary services are running and that user privileges are tightly controlled. Regular vulnerability scanning and intrusion detection systems should be in place to detect and respond to threats.
 
 2) KVM Hypervisor: As the hypervisor, KVM should be configured to use the latest security features like SecureBoot and TPM-backed encryption. The security team must monitor for VM escape vulnerabilities and apply patches promptly. Network configurations should be reviewed to prevent unauthorized inter-VM communication.
 
-3) Ubuntu Guest OS: Each guest OS should be treated as if it were a standalone system, with its own security measures. This includes applying security patches, configuring firewalls, and ensuring that each VM has the least privilege necessary for its operation. Guest OSes should also be monitored and scanned for vulnerabilities.
+3) Guest OS: Each guest OS should be treated as if it were a standalone system, with its own security measures. This includes applying security patches, configuring firewalls, and ensuring that each VM has the least privilege necessary for its operation. Guest OSes should also be monitored and scanned for vulnerabilities.
 
 4) Docker: Docker containers should be run with the principle of least privilege, avoiding privileged containers unless absolutely necessary. The security team should use tools to scan container images for vulnerabilities before deployment and monitor running containers for signs of compromise. Docker daemon sockets should be protected, and access to the Docker API should be restricted.
 

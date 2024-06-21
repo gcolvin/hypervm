@@ -1,5 +1,5 @@
 POST hello.py HTTP/1.1
-content-type: application/x-hypvm-python
+content-type: application/x-hypc-python
 content-length: 16
 
 
