@@ -1,4 +1,13 @@
 CFLAGS = -Wall -Wextra -std=c99 -pedantic -I/usr/include/python3.11/
+OS := $(shell uname)
+
+ifeq ($(OS), Darwin)
+CFLAGS += -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall
+endif
+ 
+ifeq ($(OS), Linux)
+
+endif
 
 ifeq ($(DEBUG),1)
 GRAMINE_LOG_LEVEL = debug
@@ -21,34 +30,47 @@ all: hypervm vmexec vmclient hypc-python hypervm.manifest
 endif
 
 hypervm: hypervm.o vmutils.o
-#	cc hypervm.o vmutils.o -o hypervm -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
+ifeq ($(OS), Linux)
+	cc hypervm.o vmutils.o -o hypervm -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
+endif
 
 hypervm.o: hypervm.c vmutils.h
-	cc $(CFLAGS) -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypervm.c -o hypervm.o
+	cc $(CFLAGS) -c hypervm.c -o hypervm.o
 
 vmutils.o: vmutils.c vmutils.h
-	cc $(CFLAGS) -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c vmutils.c -o vmutils.o
+	cc $(CFLAGS) -c vmutils.c -o vmutils.o
 
 vmexec: vmexec.o vmutils.o
-#	cc vmexec.o vmutils.o -o vmexec -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
+ifeq ($(OS), Linux)
+	cc vmexec.o vmutils.o -o vmexec -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
+endif
 
 vmexec.o: vmexec.c vmutils.h
-	cc $(CFLAGS) -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c vmexec.c -o vmexec.o
+	cc $(CFLAGS) -c vmexec.c -o vmexec.o
 
 vmclient: vmclient.o vmutils.o
-#	cc vmclient.o vmutils.o -o vmclient -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
+ifeq ($(OS), Linux)
+	cc vmclient.o vmutils.o -o vmclient -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
+endif
 
 vmclient.o: vmclient.c vmutils.h
-	cc $(CFLAGS) -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c vmclient.c -o vmclient.o
+	cc $(CFLAGS) -c vmclient.c -o vmclient.o
 
 hypc-python: hypc-python.o vmutils.o
-#	cc hypc-python.o -o hypc-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
+ifeq ($(OS), Linux)
+	cc hypc-python.o -o hypc-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
+endif
+ifeq ($(OS), Darwin)
 	cc $(CFLAGS) hypc-python.o -o hypc-python -L/Library/Frameworks/Python.framework/Versions/3.11/lib -lpython3.11 -ldl
+endif
 
 hypc-python.o: hypc-python.c vmutils.h
-#	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypc-python.c -o hypc-python.o
+ifeq ($(OS), Linux)
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypc-python.c -o hypc-python.o
+endif
+ifeq ($(OS), Darwin)
 	cc $(CFLAGS) -I/Library/Frameworks/Python.framework/Versions/3.11/include/python3.11 -Wno-unused-result -Wsign-compare -Wunreachable-code -fno-common -dynamic -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypc-python.c -o hypc-python.o
-
+endif
 
 hypervm.manifest: hypervm.manifest.template
 	gramine-manifest \
