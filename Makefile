@@ -91,7 +91,7 @@ check: all
 
 .PHONY: clean
 clean:
-	$(RM) *.token *.sig *.manifest.sgx *.manifest *.o vmclient hypervm hypc-python OUTPUT
+	$(RM) *.token *.sig *.manifest.sgx *.manifest *.o vmexec vmclient hypervm hypc-python OUTPUT
 
 .PHONY: distclean
 distclean: clean
