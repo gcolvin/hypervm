@@ -42,11 +42,13 @@ vmclient.o: vmclient.c vmutils.h
 	cc $(CFLAGS) -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c vmclient.c -o vmclient.o
 
 hypc-python: hypc-python.o vmutils.o
-#	cc hypc-python.o -o hypc-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl -lm
-	cc hypc-python.o -o hypc-python -L/Library/Frameworks/Python.framework/Versions/3.11/bin/ -lpython3.11 -lcrypt -ldl -lm -v
+#	cc hypc-python.o -o hypc-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
+	cc $(CFLAGS) hypc-python.o -o hypc-python -L/Library/Frameworks/Python.framework/Versions/3.11/lib -lpython3.11 -ldl
 
 hypc-python.o: hypc-python.c vmutils.h
-	cc $(CFLAGS) -I/Library/Frameworks/Python.framework/Versions/3.11/include/python3.11 -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypc-python.c -o hypc-python.o
+#	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypc-python.c -o hypc-python.o
+	cc $(CFLAGS) -I/Library/Frameworks/Python.framework/Versions/3.11/include/python3.11 -Wno-unused-result -Wsign-compare -Wunreachable-code -fno-common -dynamic -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypc-python.c -o hypc-python.o
+
 
 hypervm.manifest: hypervm.manifest.template
 	gramine-manifest \
