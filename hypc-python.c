@@ -4,7 +4,7 @@
 
 int run_python(const char* python_file)
 {
-   // open the program file and unlink so it will be gone when process is
+   // open the program file and unlink so it will be gone when process dies
    FILE *fp = fopen(python_file, "r");
    unlink(python_file);
    if (!fp)
@@ -22,5 +22,7 @@ int run_python(const char* python_file)
 }
 
 int main(int argc, char **argv) {
+   if (argc < 2)
+      ERR("run_python <python_file>");
    return run_python(argv[1]);
 }

@@ -17,7 +17,7 @@
 //
 // HTTP messages required by the HyperVM are handled here.
 //
-##include "vmutils.h"
+#include "vmutils.h"
 
 // parse header by abusing regex -- not yet worth effort to fully comply with RFC
 // * field order matters
