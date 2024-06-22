@@ -1,22 +1,23 @@
 //
-// All HTTP messages required by the HyperVM per se are handled here.
+// Executes the <source code> in an HTTP POST message with the given <VM>.
 //
-// Executes the <source code> in an HTTP POST message with the given <VM>:
+// Request syntax:
 //
-//   POST <code-path>-> HTTP/1.1
+//   POST <code-path> HTTP/1.1
 //   [content-type: application/x-<vm>]
-//   [content-length: <n-bytes>]
+//   [content-length: <n code bytes>]
 //
-//    <source code>
+//   <source code bytes>
 //
-// Responds with
+// Response:
 //
 //    HTTP/1.1 202 Accepted
 //
-// or an error.
+// or an error message.
 //
-
-#include "vmutils.h"
+// HTTP messages required by the HyperVM are handled here.
+//
+##include "vmutils.h"
 
 // parse header by abusing regex -- not yet worth effort to fully comply with RFC
 // * field order matters
