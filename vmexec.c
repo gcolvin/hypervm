@@ -1,5 +1,5 @@
 //
-// Executes the <source code> in an HTTP POST message with the given <VM>.
+// Executes the <source code> in an HTTP POST message with the given <vm>.
 //
 // Request syntax:
 //
@@ -22,80 +22,92 @@
 // parse header by abusing regex -- not yet worth effort to fully comply with RFC
 // * field order matters
 // * whitespace matters
-// * case matters
+// * case doesn't matter
 // * some invalid names will parse OK
-// * either \n or \r*\n end lines and empty line ends header
 static const char regex_post[] =
-   "POST +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) HTTP/1.1((\r\n)|(\n))"
-   "Content-Type: application/x-([0-9a-zA-Z_-]+)((\r\n)|(\n))"
+   "POST +/([0-9a-zA-Z_-/]+) +HTTP/1.1((\r\n)|(\n))";
+static const char regex_type[] =
+   "Content-Type: application/x-([0-9a-zA-Z_-]+)((\r\n)|(\n))";
+static const char regex_length[] =
    "Content-Length: ([0-9])+((\r\n)|(\n))((\r\n)|(\n))";
 
-// should be more than enough. if not the post will fail with 400 Bad Request
-static const int MAX_HEADER = 4*FILENAME_MAX;
+// more than enough. if not the post will fail with 400 Bad Request
+#define MAX_LINE (2*FILENAME_MAX)
 
-// fields are parsed as pointers into or copies of header content
-struct header_fields {
-   char *path;
-   char *file;
-   char *vm;
-   char *length;
-};
-struct header_paths {
-   char code_path[FILENAME_MAX];
-   char vm_path[FILENAME_MAX];
-   char vm_name[FILENAME_MAX];
-};
+// fields are parsed as pointers into header lines
+static struct header_lines {
+   char post[MAX_LINE];
+   char type[MAX_LINE];
+   char length[MAX_LINE];
+} lines;
+static struct header_fields {
+   char *code_path;
+   char *vm_name;
+   char *content_length;
+} fields;
 
-// parse fields from header
-static int parse_header(char header[MAX_HEADER], struct header_fields *fields)
+static int parse_line(const char regex[],
+                      int max_line, char line[max_line],
+                      int max_match, regmatch_t match[max_match])
 {
+   OK(parse_line);
    regex_t messagex;
    int err;
-   err = regcomp(&messagex, regex_post, REG_EXTENDED);
+   err = regcomp(&messagex, regex, REG_EXTENDED|REG_ICASE);
    if (err)
-      return 0;
-   regmatch_t match[4];
-   err = regexec(&messagex, header, 3, match, 0);
+      return err;
+   err = regexec(&messagex, line, 3, match, 0);
    regfree(&messagex);
    if (err)
-      return 0;
+      return err;
+   return 0;
+}
 
-   fields->path   = header + match[0].rm_so; header[match[0].rm_eo] = 0;
-   fields->file   = header + match[1].rm_so; header[match[1].rm_eo] = 0;
-   fields->vm     = header + match[2].rm_so; header[match[2].rm_eo] = 0;
-   fields->length = header + match[3].rm_so; header[match[3].rm_eo] = 0;
+// parse fields from header
+static int read_header()
+{
+   OK(read_header);
+   regmatch_t match[1];
 
+   if (read_line(STDIN_FILENO, MAX_LINE, lines.post) < 0)
+      return -1;
+   if (parse_line(regex_post, MAX_LINE, lines.post, 1, match) < 0)
+      return -1;
+   fields.code_path = lines.post + match[0].rm_so; lines.post[match[0].rm_eo] = 0;
+
+   if (read_line(STDIN_FILENO, MAX_LINE, lines.type) < 0)
+      return -1;
+   if (parse_line(regex_type, MAX_LINE, lines.type, 1, match) < 0)
+      return -1;
+   fields.vm_name = lines.type + match[0].rm_so; lines.type[match[0].rm_eo] = 0;
+
+   if (read_line(STDIN_FILENO, MAX_LINE, lines.length) < 0)
+      return -1;
+   if (parse_line(regex_length, MAX_LINE, lines.length, 1, match) < 0)
+      return -1;
+   fields.content_length = lines.length + match[0].rm_so; lines.length[match[0].rm_eo] = 0;
    return 1;
 }
 
 // copy parsed message contents to paths and source code file
-static int copy_code(const struct header_fields *fields, struct header_paths *paths)
+static int copy_code()
 {
-   snprintf(paths->code_path, FILENAME_MAX, "%s/%s",fields->path, fields->file);
-   snprintf(paths->vm_path, FILENAME_MAX, "%s",fields->vm);
-   snprintf(paths->vm_name, FILENAME_MAX, "%s",fields->vm);
-   int codefd = open(paths->code_path, O_WRONLY);
+   OK(copy_code);
+   int codefd = open(fields.code_path, O_WRONLY);
    if (codefd < 0)
       return codefd;
-   return copy_file(STDIN_FILENO, codefd, atol(fields->length));
+   return copy_file(STDIN_FILENO, codefd, atol(fields.content_length));
 }
 
 // parse message fields and copy code for execution
 // send appropriate HTTP responses for errors or success
-static void post_message(struct header_paths *paths)
+static void post_message()
 {
-   char header[MAX_HEADER];
-   struct header_fields fields;
-
-   if (read(STDIN_FILENO, header, MAX_HEADER) < 0) {
-      printf("HTTP/1.1 400 Bad Request %s\r\n\r\n", strerror(errno));
+   if (read_header() < 0) {
+      printf("HTTP/1.1 400 Bad Request\r\n\r\n");
       ERR("read_header");
    }
-   if (parse_header(header, &fields) == 0) {
-      printf("HTTP/1.1 400 Bad Request\r\n\r\n");
-      ERR("parse_header");
-   }
-   if (copy_code(&fields, paths) == 0) {
+   if (copy_code() < 0) {
       printf("HTTP/1.1 404 Not Found: %s\r\n\r\n", strerror(errno));
       ERR("copy_code");
    }
@@ -106,11 +118,10 @@ static void post_message(struct header_paths *paths)
 int vm_exec()
 {
    // prepare message for execution
-   static struct header_paths paths;
-   post_message(&paths);
+   post_message();
 
    // become VM process to exec code
-   execl(paths.vm_path, paths.vm_name, paths.code_path, NULL);
+   execl(fields.vm_name, fields.vm_name, fields.code_path, NULL);
 
    // successful exec does not returm
    printf("HTTP/1.1 500 Internal Server Error: %s\r\n\r\n", strerror(errno));

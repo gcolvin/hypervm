@@ -21,7 +21,7 @@ static int vmconnect_local(const char* pathname)
    int sockfd;
    if ((sockfd = socket(AF_LOCAL, SOCK_STREAM, 0)) == -1)
       ERR("socket local");
-   OK("socket loc al");
+   OK("socket local");
 
    struct sockaddr_un connect_addr;
    memset(&connect_addr, 0, sizeof(connect_addr));
@@ -63,20 +63,28 @@ static int vmconnect_inet(const char* address, int port)
 
 static void send_message(int sendfd, const char* vm, const char* code, const char* path) {
 
-	  // be sure we can access code file
-      struct stat stats;
-      int codefd = open(code, O_RDONLY);
-      if (codefd < 0)
-         ERR("codefd open");
-      if (fstat(codefd, &stats))
-         ERR("fstat");
+   // be sure we can access code file
+   struct stat stats;
+   int codefd = open(code, O_RDONLY);
+   if (codefd < 0) {
+      WARN(code);
+      ERR("codefd open");
+   }
+   if (fstat(codefd, &stats))
+      ERR("fstat");
 
-       // write header and copy code to connected VM
-      printf("POST %s HTTP/1.1\r\n"
-             "Content-Type: application/x-hypc-%s\r\n"
-             "Content-Length: %lld\r\n\r\n\r\n",
-             path, vm, stats.st_size);
-      copy_file(codefd, sendfd, 0);
+   // write header and copy code to connected VM
+   const char* format = "POST %s HTTP/1.1\r\n"
+       "Content-Type: application/x-hypc-%s\r\n"
+       "Content-Length: %lld\r\n\r\n\r\n";
+   const int max = strlen(format) + FILENAME_MAX + FILENAME_MAX + 20;
+   char buf[max];
+   snprintf(buf, max, format, path, vm, stats.st_size);
+   int len = strlen(buf);
+   if (write(sendfd, buf, len) < len)
+      ERR("write");
+   if (copy_file(codefd, sendfd, 0) < 0)
+      ERR("copy_file");
 }
 
 static int receive_response(int recvfd) {
@@ -95,7 +103,7 @@ static int receive_response(int recvfd) {
       return EXIT_SUCCESS;
 }
 
-int vm_client(const char* vm, const char* code, const char* path,
+int vm_client(const char* vm, const char* path, const char* code,
          const char* address, int port)
 {
    OK("enter vm_client");
@@ -128,7 +136,8 @@ int vm_client(const char* vm, const char* code, const char* path,
       send_message(sendfd, vm, code, path);
 
       // stream stdin to connected VM
-      copy_file(STDIN_FILENO, sendfd, -1);
+      if (copy_file(STDIN_FILENO, sendfd, -1) < 0)
+         ERR("copy_file");
 
       if (shutdown(sendfd, SHUT_WR) == 0 && errno != ENOTCONN)
          ERR("sendfd shutdown");
