@@ -19,11 +19,7 @@
 //
 #include "vmutils.h"
 
-// parse header by abusing regex -- not yet worth effort to fully comply with RFC
-// * field order matters
-// * whitespace matters
-// * case doesn't matter
-// * some invalid names will parse OK
+// parse header using regex. be a bit more lenient than standard
 static const char regex_post[] =
    "POST +/([0-9a-zA-Z_-/]+) +HTTP/1.1((\r\n)|(\n))";
 static const char regex_type[] =
@@ -46,46 +42,63 @@ static struct header_fields {
    char *content_length;
 } fields;
 
-static int parse_line(const char regex[],
+static int parse_line(const char regex[], int cflags,
                       int max_line, char line[max_line],
-                      int max_match, regmatch_t match[max_match])
+                      int max_matches, regmatch_t matches[max_matches])
 {
    OK(parse_line);
    regex_t messagex;
-   int err;
-   err = regcomp(&messagex, regex, REG_EXTENDED|REG_ICASE);
+   int err = regcomp(&messagex, regex, REG_EXTENDED|cflags);
    if (err)
-      return err;
-   err = regexec(&messagex, line, 3, match, 0);
+      return -1;
+   int miss = regexec(&messagex, line, 3, matches, 0);
    regfree(&messagex);
-   if (err)
-      return err;
-   return 0;
+   return !miss;
 }
 
 // parse fields from header
 static int read_header()
 {
    OK(read_header);
-   regmatch_t match[1];
+   regmatch_t matches[1];
 
+   // first line is POST of code path
    if (read_line(STDIN_FILENO, MAX_LINE, lines.post) < 0)
       return -1;
-   if (parse_line(regex_post, MAX_LINE, lines.post, 1, match) < 0)
+   if (parse_line(regex_post, 0, MAX_LINE, lines.post, 1, matches) < 0)
       return -1;
-   fields.code_path = lines.post + match[0].rm_so; lines.post[match[0].rm_eo] = 0;
+   fields.code_path = lines.post + matches[0].rm_so;
+   lines.post[matches[0].rm_eo] = 0;
 
-   if (read_line(STDIN_FILENO, MAX_LINE, lines.type) < 0)
+   int match, n;
+   while (!fields.vm_name || !fields.content_length) {
+      n = read_line(STDIN_FILENO, MAX_LINE, lines.type);
+      if (n == 0)
+         return 0;
+      if (n < 0)
+         return n;
+      if (!fields.vm_name) {
+         match = parse_line(regex_type, REG_ICASE, MAX_LINE, lines.type, 1, matches);
+         if (match < 0)
+            return -1;
+         if (match) {
+            fields.vm_name = lines.type + matches[0].rm_so;
+            lines.type[matches[0].rm_eo] = 0;
+            continue;
+         }
+      }
+      if (!fields.content_length) {
+         match = parse_line(regex_length, REG_ICASE, MAX_LINE, lines.type, 1, matches);
+         if (match < 0)
+            return -1;
+         if (match) {
+            fields.content_length = lines.length + matches[0].rm_so;
+            lines.length[matches[0].rm_eo] = 0;
+            continue;
+         }
+      }
       return -1;
-   if (parse_line(regex_type, MAX_LINE, lines.type, 1, match) < 0)
-      return -1;
-   fields.vm_name = lines.type + match[0].rm_so; lines.type[match[0].rm_eo] = 0;
-
-   if (read_line(STDIN_FILENO, MAX_LINE, lines.length) < 0)
-      return -1;
-   if (parse_line(regex_length, MAX_LINE, lines.length, 1, match) < 0)
-      return -1;
-   fields.content_length = lines.length + match[0].rm_so; lines.length[match[0].rm_eo] = 0;
+   }
    return 1;
 }
 
