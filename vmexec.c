@@ -71,7 +71,7 @@ static int read_header()
    lines.post[matches[0].rm_eo] = 0;
 
    int match, n;
-   while (!fields.vm_name || !fields.content_length) {
+   while (!(fields.vm_name && fields.content_length)) {
       n = read_line(STDIN_FILENO, MAX_LINE, lines.type);
       if (n == 0)
          return 0;
@@ -102,7 +102,7 @@ static int read_header()
    return 1;
 }
 
-// copy parsed message contents to paths and source code file
+// message contents source code file
 static int copy_code()
 {
    OK(copy_code);
@@ -112,10 +112,11 @@ static int copy_code()
    return copy_file(STDIN_FILENO, codefd, atol(fields.content_length));
 }
 
-// parse message fields and copy code for execution
-// send appropriate HTTP responses for errors or success
-static void post_message()
+// forked by HyperVM to exec() code in specified VM
+int vm_exec()
 {
+   // parse message fields and copy code for execution
+   // send appropriate HTTP responses for errors or success
    if (read_header() < 0) {
       printf("HTTP/1.1 400 Bad Request\r\n\r\n");
       ERR("read_header");
@@ -125,13 +126,6 @@ static void post_message()
       ERR("copy_code");
    }
    printf("HTTP/1.1 202 Accepted\r\n\r\n");
-}
-
-// forked by HyperVM to exec() code in specified VM
-int vm_exec()
-{
-   // prepare message for execution
-   post_message();
 
    // become VM process to exec code
    execl(fields.vm_name, fields.vm_name, fields.code_path, NULL);

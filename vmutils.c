@@ -11,9 +11,10 @@ int copy_file(int infd, int outfd, long max)
       #define BUF_SIZ 512
    #endif
    char buffer[BUF_SIZ];
+   bzero(buffer, BUF_SIZ);
+
    long ncopy = 0;
    int nread = 0, nwrit = 0;
-   bzero(buffer, BUF_SIZ);
    for (; ncopy < max; ncopy += nwrit) {
       for (;;) {
          nread = read(infd, buffer, BUF_SIZ);
@@ -25,8 +26,6 @@ int copy_file(int infd, int outfd, long max)
          }
          break;
       }
-      if (nread == 0)
-          return ncopy;
       for (nwrit=0;;) {
          nwrit = write(outfd, buffer + nwrit, nread -= nwrit);
          if (nwrit < 0) {
