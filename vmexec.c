@@ -46,7 +46,7 @@ static int parse_line(const char regex[], int cflags,
                       int max_line, char line[max_line],
                       int max_matches, regmatch_t matches[max_matches])
 {
-   OK(parse_line);
+   OK("parse_line");
    regex_t messagex;
    int err = regcomp(&messagex, regex, REG_EXTENDED|cflags);
    if (err)
@@ -59,7 +59,7 @@ static int parse_line(const char regex[], int cflags,
 // parse fields from header
 static int read_header()
 {
-   OK(read_header);
+   OK("read_header");
    regmatch_t matches[1];
 
    // first line is POST of code path
@@ -105,7 +105,7 @@ static int read_header()
 // message contents source code file
 static int copy_code()
 {
-   OK(copy_code);
+   OK("copy_code");
    int codefd = open(fields.code_path, O_WRONLY);
    if (codefd < 0)
       return codefd;
