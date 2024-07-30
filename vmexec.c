@@ -70,13 +70,13 @@ static int read_header()
    fields.code_path = lines.post + matches[0].rm_so;
    lines.post[matches[0].rm_eo] = 0;
 
+   // parse lines until we have a vm name and content length
+   // ignore lines that don't match a pattern
    int match, n;
    while (!(fields.vm_name && fields.content_length)) {
       n = read_line(STDIN_FILENO, MAX_LINE, lines.type);
-      if (n == 0)
-         return 0;
-      if (n < 0)
-         return n;
+      if (n <= 0)
+         return -1;
       if (!fields.vm_name) {
          match = parse_line(regex_type, REG_ICASE, MAX_LINE, lines.type, 1, matches);
          if (match < 0)

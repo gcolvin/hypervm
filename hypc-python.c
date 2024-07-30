@@ -4,7 +4,7 @@
 
 int run_python(const char* python_file)
 {
-   // open the program file and unlink so it will be gone when process dies
+   // open the program file and unlink so it will be gone when process exits
    FILE *fp = fopen(python_file, "r");
    unlink(python_file);
    if (!fp)
