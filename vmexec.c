@@ -20,12 +20,9 @@
 #include "vmutils.h"
 
 // parse header using regex. be a bit more lenient than standard
-static const char regex_post[] =
-   "POST +/([0-9a-zA-Z_-/]+) +HTTP/1.1((\r\n)|(\n))";
-static const char regex_type[] =
-   "Content-Type: application/x-([0-9a-zA-Z_-]+)((\r\n)|(\n))";
-static const char regex_length[] =
-   "Content-Length: ([0-9])+((\r\n)|(\n))((\r\n)|(\n))";
+#define REGEX_POST "POST +/([0-9a-zA-Z_-/]+) +HTTP/1.1((\r\n)|(\n))"
+#define REGEX_TYPE "Content-Type: application/x-([0-9a-zA-Z_-]+)((\r\n)|(\n))"
+#define REGEX_LEN  "Content-Length: ([0-9])+((\r\n)|(\n))((\r\n)|(\n))"
 
 // more than enough. if not the post will fail with 400 Bad Request
 #define MAX_LINE (2*FILENAME_MAX)
@@ -65,7 +62,7 @@ static int read_header()
    // first line is POST of code path
    if (read_line(STDIN_FILENO, MAX_LINE, lines.post) < 0)
       return -1;
-   if (parse_line(regex_post, 0, MAX_LINE, lines.post, 1, matches) < 0)
+   if (parse_line(REGEX_POST, MAX_LINE, REG_ICASE, lines.post, 1, matches) < 0)
       return -1;
    fields.code_path = lines.post + matches[0].rm_so;
    lines.post[matches[0].rm_eo] = 0;
@@ -78,7 +75,7 @@ static int read_header()
       if (n <= 0)
          return -1;
       if (!fields.vm_name) {
-         match = parse_line(regex_type, REG_ICASE, MAX_LINE, lines.type, 1, matches);
+         match = parse_line(REGEX_TYPE, REG_ICASE, MAX_LINE, lines.type, 1, matches);
          if (match < 0)
             return -1;
          if (match) {
@@ -88,7 +85,7 @@ static int read_header()
          }
       }
       if (!fields.content_length) {
-         match = parse_line(regex_length, REG_ICASE, MAX_LINE, lines.type, 1, matches);
+         match = parse_line(REGEX_LEN, REG_ICASE, MAX_LINE, lines.type, 1, matches);
          if (match < 0)
             return -1;
          if (match) {
