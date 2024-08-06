@@ -139,7 +139,7 @@ int vm_client(const char* vm, const char* path, const char* code,
       if (copy_file(STDIN_FILENO, sendfd, -1) < 0)
          ERR("copy_file");
 
-      if (shutdown(sendfd, SHUT_WR) == 0 && errno != ENOTCONN)
+      if (shutdown(sendfd, SHUT_WR) == -1 && errno != ENOTCONN)
          ERR("sendfd shutdown");
 
       OK("parent done");

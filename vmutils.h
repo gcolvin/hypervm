@@ -34,6 +34,7 @@
                       exit(EXIT_FAILURE))
 #endif
 
+// safe I/O
 int copy_file(int infd, int outfd, long max);
 int read_line(int fd, int siz, char buf[siz]);
 

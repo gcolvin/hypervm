@@ -13,38 +13,38 @@ int copy_file(int infd, int outfd, long max)
    char buffer[BUF_SIZ];
    bzero(buffer, BUF_SIZ);
 
-   long ncopy = 0;
+   unsigned long ncopy = 0;
    int nread = 0, nwrit = 0;
-   for (; ncopy < max; ncopy += nwrit) {
+   for (; ncopy < (unsigned long)max; ncopy += nwrit) {
       for (;;) {
          nread = read(infd, buffer, BUF_SIZ);
          if (nread < 0) {
-            if (errno == EINTR)  // interrupted by signal, try again
+            if (errno == EINTR) { // interrupted by signal, try again
+               nread = 0;
                continue;
+            }
             bzero(buffer, BUF_SIZ);
             return -1;
          }
          break;
       }
-      for (nwrit=0;;) {
+      if (nread == 0)
+         break;
+      for (nwrit=0; nwrit < nread;) {
          nwrit = write(outfd, buffer + nwrit, nread -= nwrit);
          if (nwrit < 0) {
-            if (errno == EINTR) {
+            if (errno == EINTR) { // interrupted by signal, try again
                nwrit = 0;
                continue;
             }
             bzero(buffer, BUF_SIZ);
             return -1;
          }
-         if (nwrit < nread)
-            continue;
       }
    }
    bzero(buffer, BUF_SIZ);
    return ncopy;
 }
-
-#include "vmutils.h"
 
 // read line from file into buffer, very carefully:
 //    input line is \n, \r\n or EOF termimated
@@ -81,3 +81,19 @@ int read_line(int fd, int max, char buffer[max]) {
    }
    return i + 1;
 }
+
+#if 0
+int main() {
+   copy_file(STDIN_FILENO, STDOUT_FILENO, -1);
+}
+#endif
+#if 0
+int main() {
+   char buffer[512];
+   int n;
+   while (n = read_line(STDIN_FILENO, BUF_SIZ, buffer) > 0) {
+      write(STDOUT_FILENO, buffer, BUF_SIZ);
+      write(STDOUT_FILENO, "\n", 1);
+   }
+}
+#endif
