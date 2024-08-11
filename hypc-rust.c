@@ -55,7 +55,7 @@ int run_rust(const char* rust_file) {
 
 int main(int argc, char **argv) {
    return run_rust(argv[1]);
-
+}
 /*
 Confession.  Copilot ported most of this from hypc_python to start with.
 

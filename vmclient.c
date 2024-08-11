@@ -1,10 +1,10 @@
 //
-// this is a pass-through client for the hypervm
+// this is a simple pass-through client for the hypervm
 //
 // it connects a socket to a hypervm via a pathname or internet address
 
 const char USAGE[] =
-   "Usage: vmclient vm code path address [port] [< input] [> output]\n"
+   "Usage: vmclient address [port] [< input] [> output]\n"
    "\n"
    "   Connect a socket to a hypervm. \n"
    "     Address socket by either\n"
@@ -61,50 +61,7 @@ static int vmconnect_inet(const char* address, int port)
    return sockfd;
 }
 
-static void send_message(int sendfd, const char* vm, const char* code, const char* path) {
-
-   // be sure we can access code file
-   struct stat stats;
-   int codefd = open(code, O_RDONLY);
-   if (codefd < 0) {
-      WARN(code);
-      ERR("codefd open");
-   }
-   if (fstat(codefd, &stats))
-      ERR("fstat");
-
-   // write header and copy code to connected VM
-   const char* format = "POST %s HTTP/1.1\r\n"
-       "Content-Type: application/x-hypc-%s\r\n"
-       "Content-Length: %lld\r\n\r\n\r\n";
-   const int max = strlen(format) + FILENAME_MAX + FILENAME_MAX + 20;
-   char buf[max];
-   snprintf(buf, max, format, path, vm, stats.st_size);
-   int len = strlen(buf);
-   if (write(sendfd, buf, len) < len)
-      ERR("write");
-   if (copy_file(codefd, sendfd, 0) < 0)
-      ERR("copy_file");
-}
-
-static int receive_response(int recvfd) {
-
-      // wait for response line
-      const int max = FILENAME_MAX;
-      char response[max];
-      if (read_line(recvfd, max, response) < 0)
-         ERR("receive_response read_line");
-
-      if (close(recvfd) != 0)
-         ERR("receive_response close");
-      if (strstr(response, "HTTP/1.1 202 Accepted") != response)
-         return EXIT_FAILURE;
-
-      return EXIT_SUCCESS;
-}
-
-int vm_client(const char* vm, const char* path, const char* code,
-         const char* address, int port)
+int vm_client(const char* address, int port)
 {
    OK("enter vm_client");
    int sockfd;
@@ -127,13 +84,10 @@ int vm_client(const char* vm, const char* path, const char* code,
 
    } else if (pid > 0) {
 
-      OK("parent fork");
+      OK("vmclient parent fork");
 
       if (close(recvfd) == -1)
          ERR("recvfd close");
-
-      // send message
-      send_message(sendfd, vm, code, path);
 
       // stream stdin to connected VM
       if (copy_file(STDIN_FILENO, sendfd, -1) < 0)
@@ -142,18 +96,14 @@ int vm_client(const char* vm, const char* path, const char* code,
       if (shutdown(sendfd, SHUT_WR) == -1 && errno != ENOTCONN)
          ERR("sendfd shutdown");
 
-      OK("parent done");
+      OK("vmclient parent done");
 
    } else {
 
-      OK("child fork");
+      OK("vmclient child fork");
 
       if (close(sendfd) == -1)
          ERR("sendfd close");
-
-      // read response line
-      if (receive_response(recvfd) == EXIT_FAILURE)
-         ERR("receive_response");
 
       // stream connected VM to stdout
       if (copy_file(recvfd, STDOUT_FILENO, -1) < 0)
@@ -162,17 +112,17 @@ int vm_client(const char* vm, const char* path, const char* code,
       if (close(recvfd))
          ERR("recvfd close");
 
-      OK("child done");
+      OK("vmclient child done");
    }
    return EXIT_SUCCESS;
 }
 
 int main(int argc, char* argv[])
 {
-   if (argc == 5)
-      return vm_client(argv[1], argv[2], argv[3], argv[4], 0);
-   else if (argc == 6)
-      return vm_client(argv[1], argv[2], argv[3], argv[4], atoi(argv[5]));
+   if (argc == 2)
+      return vm_client(argv[1], 0);
+   else if (argc == 3)
+      return vm_client(argv[1], atoi(argv[2]));
    else {
       puts(USAGE);
       exit(EXIT_FAILURE);

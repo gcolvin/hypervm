@@ -111,11 +111,11 @@ void hyper_vm(const char* program, const char* address, int port, int max_procs)
       if (pid < 0)
          ERR("fork");
       else if (pid > 0) {
-         OK("parent fork");
+         OK("hypervm parent fork");
          if (close(connfd) == -1)
             WARN("close connfd");
       } else {
-         OK("child fork");
+         OK("hypervm child fork");
          if (close(sockfd) == -1)
             ERR("close sockfd");
 

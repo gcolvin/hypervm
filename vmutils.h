@@ -27,10 +27,11 @@
                               msg, strerror(errno), __FILE__, __LINE__), \
                       exit(EXIT_FAILURE))
 #else
-   #define OK(msg)   fprintf(stderr, "OK   %s\n", msg)
-   #define WARN(msg) fprintf(stderr, "WARN %s: %s\n", msg, strerror(errno))
-   #define ERR(msg)  (fprintf(stderr, "ERR  %s: %s: %s %d\n", \
-                              msg, strerror(errno), __FILE__, __LINE__), \
+   #define OK(msg)   fprintf(stderr, "%d: OK   %s\n", getpid(), msg)
+   #define WARN(msg) fprintf(stderr, "%d: WARN %s: %s %d\n", \
+                             getpid(),  msg, __FILE__, __LINE__)
+   #define ERR(msg)  (fprintf(stderr, "%d: ERR   %s: %s %d: %s\n", \
+                               getpid(), msg, __FILE__, __LINE__, strerror(errno)), \
                       exit(EXIT_FAILURE))
 #endif
 

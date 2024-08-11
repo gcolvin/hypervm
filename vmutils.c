@@ -6,16 +6,16 @@
 int copy_file(int infd, int outfd, long max)
 {
    #ifdef PIPE_BUF
-      #define BUF_SIZE PIPE_BUF
+      #define BUF_SIZ PIPE_BUF
    #else
       #define BUF_SIZ 512
    #endif
    char buffer[BUF_SIZ];
    bzero(buffer, BUF_SIZ);
 
-   unsigned long ncopy = 0;
+   unsigned long ncopy = 0, maxcopy = max; // assume -1 converts to maximum positive
    int nread = 0, nwrit = 0;
-   for (; ncopy < (unsigned long)max; ncopy += nwrit) {
+   for (; ncopy < maxcopy; ncopy += nwrit) {
       for (;;) {
          nread = read(infd, buffer, BUF_SIZ);
          if (nread < 0) {
@@ -73,11 +73,11 @@ int read_line(int fd, int max, char buffer[max]) {
       }
       if (n == 0)
          return 0;            // EOF
-      if (c == '\n')
-         break;
-      if (c == '\r')
+      if (c == '\r')          // ignore embedded \r (NOTE: not quite right)
          continue;
       buffer[i] = c;
+      if (c == '\n')          // leave termiating \n at end of string
+         break;
    }
    return i + 1;
 }
@@ -89,7 +89,7 @@ int main() {
 #endif
 #if 0
 int main() {
-   char buffer[512];
+   char buffer[BUF_SIZ];
    int n;
    while (n = read_line(STDIN_FILENO, BUF_SIZ, buffer) > 0) {
       write(STDOUT_FILENO, buffer, BUF_SIZ);
