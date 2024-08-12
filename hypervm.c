@@ -113,7 +113,7 @@ void hyper_vm(const char* program, const char* address, int port, int max_procs)
       else if (pid > 0) {
          OK("hypervm parent fork");
          if (close(connfd) == -1)
-            WARN("close connfd");
+            ERR("close connfd");
       } else {
          OK("hypervm child fork");
          if (close(sockfd) == -1)
@@ -124,7 +124,6 @@ void hyper_vm(const char* program, const char* address, int port, int max_procs)
             ERR("dup2 stdin");
          if (dup2(connfd, STDOUT_FILENO) == -1)
             ERR("dup2 stdout");
-         OK("dup stdio");
 
          // child process becomes the process executing the program file
          // optionally running in gramine/sgx enclave

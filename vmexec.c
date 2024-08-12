@@ -27,7 +27,6 @@
 //#define REGEX_POST "POST +([0-9a-zA-Z_-/]+) +HTTP.+\n"
 #define REGEX_TYPE "Content-Type: application/x-([0-9a-zA-Z_-]+)"
 #define REGEX_LEN  "Content-Length: ([0-9]+)"
-#define REGEX_END  "\n"
 
 // more than enough. if not the post will fail with 400 Bad Request
 #define MAX_LINE (2*FILENAME_MAX)
@@ -37,14 +36,10 @@ static struct header {
    char code_path[MAX_LINE];
    char vm_name[MAX_LINE];
    char content_length[MAX_LINE];
-   char end[MAX_LINE];
 } header;
 
 static int match_line(char line[MAX_LINE], char match[MAX_LINE], const char regex[], int cflags)
 {
-OK("match_line(regex, line): match");
-OK(regex);
-OK(line);
    regex_t messagex;
    if (regcomp(&messagex, regex, REG_EXTENDED|cflags))
       return -1;
@@ -58,7 +53,6 @@ OK(line);
    int n = matches[1].rm_eo - off;
    bzero(match, MAX_LINE);
    memcpy(match, line + off, n);
-OK(match);
    return 1;
 }
 
@@ -70,66 +64,27 @@ static int read_header(int fd)
    // first line must be POST of code path
    if (read_line(fd, MAX_LINE, line) < 0)
       return -1;
-   if (match_line(line, header.code_path, REGEX_POST, REG_ICASE) <= 0)
+   if (match_line(line, header.code_path, REGEX_POST, 0) <= 0)
       return -1;
 
-   // parse header until we have a vm name and content length or run out of lines.
-   // convoluted logic here to say the terminator lines must come last and there
-   // be only one of each vm_type and content_length fields otherwise
-   int name = 0, len = 0, end = 0, deja = 0;
-   for (;;) {
+   // remaining header lines in order
+   if (read_line(fd, MAX_LINE, line) <= 0)
+      return -1;
+   if (match_line(line, header.vm_name, REGEX_TYPE, REG_ICASE) <= 0)
+      return -1;
+   if (read_line(fd, MAX_LINE, line) <= 0)
+      return -1;
+   if (match_line(line, header.content_length, REGEX_LEN, REG_ICASE) <= 0)
+      return -1;
 
-OK("...read line:");
+   // followed by two \n terminated lines
+   if (read_line(fd, MAX_LINE, line) <= 0)
+      return -1;
+   if (line[0] == '\n') {
       if (read_line(fd, MAX_LINE, line) <= 0)
-         break;
-OK(line);
-OK("...");
-
-OK("...match name:");
-      name = match_line(line, header.vm_name, REGEX_TYPE, REG_ICASE);
-      if (name < 0)
          return -1;
-      if (name == 1)
-         continue;
-
-OK("...match length:");
-      len = match_line(line, header.content_length, REGEX_LEN, REG_ICASE);
-      if (len < 0)
-         return -1;
-      if (len == 1)
-         continue;
-
-OK("...match end:");
-      end = match_line(line, 0, REGEX_END, REG_NOSUB);
-      if (end < 0)
-         return -1;
-      if (end == 0) {
-OK("end == 0");
-if(name && len) OK("name && len");
-if(deja) OK("deja");
-         if (name && len)
-            return -1;
-         continue;
-      }
-      if (end == 1) {
-OK("end == 1");
-if(name && len) OK("name && len");
-if(deja) OK("deja");
-         if (name && len) {
-            if (deja)
-               return 1;
-            deja = 1;
-            continue;      // got one empty line, look for another
-         } else
-            return -1;
-      }
-
-      if (!(name | len | end))
-{
-   ERR("!(name | len | end)");
-         return -1;
-
-}
+      if (line[0] == '\n')
+         return 1;
    }
    return -1;
 }
@@ -137,9 +92,12 @@ if(deja) OK("deja");
 // message contents is source code file
 static int copy_code(int fd)
 {
-   int codefd = open(header.code_path, O_WRONLY);
+OK("copy_code");
+OK(header.code_path);
+   int codefd = open(header.code_path, O_RDWR|O_CREAT);
    if (codefd < 0)
       return codefd;
+OK("code path open");
    return copy_file(fd, codefd, atol(header.content_length));
 }
 
