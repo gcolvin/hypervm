@@ -20,11 +20,10 @@
 #include "vmutils.h"
 
 // parse header using regex
-//   suport only fields we need
+//   suport only fields we need, in order
 //   be a bit more lenient on case than rfc
 //   be a bit stricter on names than posix
-#define REGEX_POST "POST (.+) HTTP.+"
-//#define REGEX_POST "POST +([0-9a-zA-Z_-/]+) +HTTP.+\n"
+#define REGEX_POST "POST ([./0-9a-zA-Z_-]+) HTTP.+"
 #define REGEX_TYPE "Content-Type: application/x-([0-9a-zA-Z_-]+)"
 #define REGEX_LEN  "Content-Length: ([0-9]+)"
 
@@ -89,15 +88,23 @@ static int read_header(int fd)
    return -1;
 }
 
-// message contents is source code file
+// copy message contents into temporary source code file
 static int copy_code(int fd)
 {
-OK("copy_code");
-OK(header.code_path);
-   int codefd = open(header.code_path, O_RDWR|O_CREAT);
-   if (codefd < 0)
-      return codefd;
-OK("code path open");
+   char temp[] = ".XXXXXX";
+   int len = strlen(header.code_path);
+   if (len + sizeof temp >= MAX_LINE)
+      return -1;
+   memcpy(header.code_path + len, temp, sizeof temp);
+   int codefd = mkstemp(header.code_path);
+   if (codefd < 0) {
+      WARN("mkstemp");
+      return -1;
+   }
+   if (fchmod(codefd, S_IRWXU)) {
+      WARN("fchmod");
+      return -1;
+   }
    return copy_file(fd, codefd, atol(header.content_length));
 }
 
@@ -115,6 +122,9 @@ int vm_exec()
       ERR("copy_code");
    }
    printf("HTTP/1.1 202 Accepted\r\n\r\n");
+
+   // keep your hands to yourself
+   umask(S_IRWXU);
 
    // become VM process to exec code
    execl(header.vm_name, header.vm_name, header.code_path, NULL);

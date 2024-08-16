@@ -24,6 +24,7 @@ int copy_file(int infd, int outfd, long max)
                continue;
             }
             bzero(buffer, BUF_SIZ);
+            WARN("read");
             return -1;
          }
          break;
@@ -38,6 +39,7 @@ int copy_file(int infd, int outfd, long max)
                continue;
             }
             bzero(buffer, BUF_SIZ);
+            WARN("write");
             return -1;
          }
       }
@@ -69,6 +71,7 @@ int read_line(int fd, int max, char buffer[max]) {
          if (errno == EINTR)  // interrupted by signal, try again
             continue;
          bzero(buffer, max);
+         WARN("read");
          return n;
       }
       if (n == 0)

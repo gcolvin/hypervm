@@ -9,7 +9,7 @@
 
 const char USAGE[] =
    "\n"
-   "Usage: hypervm program address [port]\n"
+   "Usage: hypervm program address [[port] max-procs]\n"
    "\n"
    "   The hypervm loops spawning programs with standard I/O\n"
    "   mapped to a socket which is addressed by either an\n"
@@ -74,7 +74,7 @@ static int bind_inet(const char* address, int port)
    return sockfd;
 }
 
-void hyper_vm(const char* program, const char* address, int port, int max_procs)
+void hyper_vm(const char* program, const char* address, int port)
 {
    OK("enter hypervm");
    OK(program);
@@ -83,43 +83,40 @@ void hyper_vm(const char* program, const char* address, int port, int max_procs)
    if (signal(SIGCHLD, SIG_IGN) == SIG_ERR)
       ERR("signal");
 
-   // sorcerer's apprentice limitation
-   if (max_procs == 0)
-      max_procs = sysconf(_SC_NPROCESSORS_ONLN)/2 + 1;
-
    // listen for connections
    int sockfd = 0;
    if (port == 0)
       sockfd = bind_local(address);
    else
       sockfd = bind_inet(address, port);
-   if (listen(sockfd, 32) == -1)
+   if (listen(sockfd, 1024) == -1)
       ERR("listen");
    OK("listen");
 
    // loop creating VMs
-   int connfd = 0;
-   for (int n_proc = 0; n_proc < max_procs; ++n_proc) {
+   for (;;) {
 
       // accept new connection on listening socket
+      int connfd = 0;
       if ((connfd = accept(sockfd, NULL, NULL)) == -1)
          ERR("accept");
       OK("accept");
 
       // fork off a child process for program to handle connection
+      // close unused file descriptors
       pid_t pid = fork();
       if (pid < 0)
          ERR("fork");
       else if (pid > 0) {
-         OK("hypervm parent fork");
+         OK("parent");
          if (close(connfd) == -1)
             ERR("close connfd");
       } else {
-         OK("hypervm child fork");
+         OK("child");
          if (close(sockfd) == -1)
             ERR("close sockfd");
 
-         // addressed socket becomes stdio for program
+         // connected socket becomes stdio for program
          if (dup2(connfd, STDIN_FILENO) == -1)
             ERR("dup2 stdin");
          if (dup2(connfd, STDOUT_FILENO) == -1)
@@ -143,9 +140,9 @@ void hyper_vm(const char* program, const char* address, int port, int max_procs)
 int main (int argc, char **argv)
 {
    if (argc == 3)
-      hyper_vm(argv[1], argv[2], 0, 0);
+      hyper_vm(argv[1], argv[2], 0);
    else if (argc == 4)
-      hyper_vm(argv[1], argv[2], atoi(argv[3]), 0);
+      hyper_vm(argv[1], argv[2], atoi(argv[3]));
    else
      fprintf(stderr, USAGE);
    exit(EXIT_FAILURE);

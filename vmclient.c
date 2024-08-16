@@ -63,7 +63,7 @@ static int vmconnect_inet(const char* address, int port)
 
 int vm_client(const char* address, int port)
 {
-   OK("enter vm_client");
+   OK("vm_client");
    int sockfd;
    if (port == 0)
       sockfd = vmconnect_local(address);
@@ -84,7 +84,7 @@ int vm_client(const char* address, int port)
 
    } else if (pid > 0) {
 
-      OK("vmclient parent fork");
+      OK("parent");
 
       if (close(recvfd) == -1)
          ERR("recvfd close");
@@ -95,12 +95,9 @@ int vm_client(const char* address, int port)
 
       if (shutdown(sendfd, SHUT_WR) == -1 && errno != ENOTCONN)
          ERR("sendfd shutdown");
-
-      OK("vmclient parent done");
-
    } else {
 
-      OK("vmclient child fork");
+      OK("child");
 
       if (close(sendfd) == -1)
          ERR("sendfd close");
@@ -111,8 +108,6 @@ int vm_client(const char* address, int port)
 
       if (close(recvfd))
          ERR("recvfd close");
-
-      OK("vmclient child done");
    }
    return EXIT_SUCCESS;
 }
