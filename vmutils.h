@@ -23,14 +23,14 @@
 #ifdef NDEBUG
    #define OK(msg)   {}
    #define WARN(msg) {}
-   #define ERR(msg)  (fprintf(stderr, "ERR  %s: %s %s %d\n", \
-                              msg, strerror(errno), __FILE__, __LINE__), \
+   #define ERR(msg)  (fprintf(stderr, "ERR  %s %d=%s: %s %d\n", \
+                              msg, errno, strerror(errno), __FILE__, __LINE__), \
                       exit(EXIT_FAILURE))
 #else
-   #define OK(msg)   fprintf(stderr, "OK   %s\n", msg)
-   #define WARN(msg) fprintf(stderr, "WARN %s: %s\n", msg, strerror(errno))
-   #define ERR(msg)  (fprintf(stderr, "ERR  %s: %s %s %d\n", \
-                              msg, strerror(errno), __FILE__, __LINE__), \
+   #define OK(msg)   fprintf(stderr,  "OK   %s\n", msg)
+   #define WARN(msg) fprintf(stderr,  "WARN %s %s\n", msg, strerror(errno))
+   #define ERR(msg)  (fprintf(stderr, "ERR  %s %d=%s %s %d\n", \
+                              msg, errno, strerror(errno), __FILE__, __LINE__), \
                       exit(EXIT_FAILURE))
 #endif
 

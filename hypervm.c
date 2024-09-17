@@ -7,7 +7,7 @@
 #include "vmutils.h"
 #include "hypervm.h"
 
-const char USAGE[] =
+static const char USAGE[] =
    "\n"
    "Usage: hypervm program address [port]\n"
    "\n"
@@ -16,10 +16,10 @@ const char USAGE[] =
    "   * AF_LOCAL pathname or an\n"
    "   * AF_INET IP address (dotted decimal) and port number.\n"
    "\n"
-   "The intended program for spawning VMs is vmexec, which\n"
+   "The primary program for spawning VMs is vmexec, which\n"
    "reads an HTTP header from stdin to determine which VM to\n"
    "execute and how much code to read, then copies the code to \n"
-   "a local file which the VM executes.\n"
+   "a temporary file and exec()'s the VM.\n"
    "\n";
 
 static int bind_local(const char* pathname)
@@ -130,9 +130,9 @@ void hyper_vm(const char* program, const char* address, int port, int max)
             // optionally running in gramine/sgx enclave
             OK(program);
             #if defined(GRAMINE)
-               execl("GRAMINE", program, program, NULL);
+               execl("GRAMINE", program, "hypervm", NULL);
             #else
-               execl(program, program, NULL);
+               execl(program, "hypervm", NULL);
             #endif
 
             // successful exec cannot return
@@ -148,20 +148,7 @@ int main (int argc, char **argv)
     else if (argc == 4)
         hyper_vm(argv[1], argv[2], atoi(argv[3]), 0);
     else {
-        fprintf(stderr,"\n"
-            "Usage: hypervm program address [port]\n"
-            "\n"
-            "   The hypervm loops spawning programs with standard I/O\n"
-            "   mapped to a socket which is addressed by either an\n"
-            "   * AF_LOCAL pathname or an\n"
-            "   * AF_INET IP address (dotted decimal) and port number.\n"
-            "\n"
-            "The default program for spawning Hypervms is vmexec, which\n"
-            "reads an HTTP header from stdin to determine which VM to\n"
-            "execute and how much code to read, then copies the code to \n"
-            "a local file which the VM executes.\n"
-            "\n"
-       	);
+        fprintf(stderr, USAGE);
         exit(EXIT_FAILURE);
     }
 }

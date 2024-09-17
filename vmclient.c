@@ -3,7 +3,7 @@
 //
 // it connects a socket to a hypervm via a pathname or internet address
 
-const char USAGE[] =
+static const char USAGE[] =
    "Usage: vmclient vm code path address [port] [< input] [> output]\n"
    "\n"
    "   Connect a socket to a hypervm. \n"
@@ -21,7 +21,7 @@ static int vmconnect_local(const char* pathname)
    int sockfd;
    if ((sockfd = socket(AF_LOCAL, SOCK_STREAM, 0)) == -1)
       ERR("socket local");
-   OK("socket loc al");
+   OK("socket local");
 
    struct sockaddr_un connect_addr;
    memset(&connect_addr, 0, sizeof(connect_addr));
@@ -33,8 +33,8 @@ static int vmconnect_local(const char* pathname)
    if (connect(sockfd,
                (const struct sockaddr*)&connect_addr,
                sizeof(connect_addr)) == -1)
-      ERR("connect");
-   OK("connect");
+      ERR("connect local");
+   OK("connect local");
    return sockfd;
 }
 
@@ -56,8 +56,8 @@ static int vmconnect_inet(const char* address, int port)
    if (connect(sockfd,
                (const struct sockaddr*)&connect_addr,
                sizeof(connect_addr)) == -1)
-      ERR("connect");
-   OK("connect");
+      ERR("connect inet");
+   OK("connect inet");
    return sockfd;
 }
 
@@ -74,7 +74,7 @@ static void send_message(int sendfd, const char* vm, const char* code, const cha
        // write header and copy code to connected VM
       printf("POST %s HTTP/1.1\r\n"
              "Content-Type: application/x-hypc-%s\r\n"
-             "Content-Length: %lld\r\n\r\n\r\n",
+             "Content-Length: %ld\r\n\r\n\r\n",
              path, vm, stats.st_size);
       copy_file(codefd, sendfd, 0);
 }
@@ -82,16 +82,14 @@ static void send_message(int sendfd, const char* vm, const char* code, const cha
 static int receive_response(int recvfd) {
 
       // wait for response line
-      const int max = FILENAME_MAX;
-      char response[max];
-      if (read_line(recvfd, max, response) < 0)
+      char response[FILENAME_MAX];
+      if (read_line(recvfd, FILENAME_MAX, response) < 0)
          ERR("receive_response read_line");
 
-      if (close(recvfd) != 0)
-         ERR("receive_response close");
-      if (strstr(response, "HTTP/1.1 202 Accepted") != response)
-         return EXIT_FAILURE;
-
+//      if (strstr(response, "HTTP/1.1 202 Accepted") != response) {
+//         ERR(response);
+//         return EXIT_FAILURE;
+//      }
       return EXIT_SUCCESS;
 }
 
@@ -130,7 +128,7 @@ int vm_client(const char* vm, const char* code, const char* path,
       // stream stdin to connected VM
       copy_file(STDIN_FILENO, sendfd, -1);
 
-      if (shutdown(sendfd, SHUT_WR) == 0 && errno != ENOTCONN)
+      if (shutdown(sendfd, SHUT_WR) && errno != ENOTCONN)
          ERR("sendfd shutdown");
 
       OK("parent done");
@@ -165,7 +163,7 @@ int main(int argc, char* argv[])
    else if (argc == 6)
       return vm_client(argv[1], argv[2], argv[3], argv[4], atoi(argv[5]));
    else {
-      puts(USAGE);
+      printf(USAGE);
       exit(EXIT_FAILURE);
    }
 }

@@ -2,23 +2,25 @@
 #include <Python.h>
 #include "vmutils.h"
 
-int run_python(const char* python_file)
+int run_python(const char* python_file, const char* lint)
 {
-   // accept only error-free programs
-   int err = 0;
-   const char command[22 + FILENAME_MAX];
-   err = sprintf(command, "pylint --errors-only %s", python_file);
-   if (err < 0)
-      ERR("sprintf");
-   err = system(command);
-   if (err)
-      ERR("command");
-   
    // open the program file and unlink so it will be gone when process dies
    FILE *fp = fopen(python_file, "r");
    unlink(python_file);
    if (!fp)
       ERR("fopen");
+
+   // accept only error-free programs
+   int err = 0;
+   if (lint && strcmp(lint, "--lint") == 0) {
+      char command[22 + FILENAME_MAX];
+      err = sprintf(command, "pylint --errors-only %s", python_file);
+      if (err < 0)
+         ERR("sprintf");
+      err = system(command);
+      if (err)
+         ERR("command");
+   }
 
    // crank up python and run the python_file
    Py_Initialize();
@@ -35,6 +37,6 @@ int main(int argc, char **argv)
 {
    if (argc < 2)
       ERR("run_python <python_file>");
-   return run_python(argv[1]);
+   return run_python(argv[1], argv[2]);
 }
 
