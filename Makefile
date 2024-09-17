@@ -4,7 +4,7 @@ OS := $(shell uname)
 ifeq ($(OS), Darwin)
 CFLAGS += -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall
 endif
- 
+
 ifeq ($(OS), Linux)
 
 endif
@@ -26,12 +26,12 @@ else ifeq ($(SGX),0)
 all: hypervm vmexec vmclient hypc-python hypervm.manifest
 CFLAGS += -DGRAMINE=gramine-direct
 else
-all: hypervm vmexec vmclient hypc-python hypervm.manifest
+all: hypervm vmexec vmclient hypc-python
 endif
 
 hypervm: hypervm.o vmutils.o
 ifeq ($(OS), Linux)
-	cc hypervm.o vmutils.o -o hypervm -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
+	cc $(CFLAGS) hypervm.o vmutils.o -o hypervm -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
 endif
 
 hypervm.o: hypervm.c vmutils.h
@@ -42,7 +42,7 @@ vmutils.o: vmutils.c vmutils.h
 
 vmexec: vmexec.o vmutils.o
 ifeq ($(OS), Linux)
-	cc vmexec.o vmutils.o -o vmexec -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
+	cc $(CFLAGS) vmexec.o vmutils.o -o vmexec -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
 endif
 
 vmexec.o: vmexec.c vmutils.h
@@ -50,7 +50,7 @@ vmexec.o: vmexec.c vmutils.h
 
 vmclient: vmclient.o vmutils.o
 ifeq ($(OS), Linux)
-	cc vmclient.o vmutils.o -o vmclient -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
+	cc $(CFLAGS) vmclient.o vmutils.o -o vmclient -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
 endif
 
 vmclient.o: vmclient.c vmutils.h
@@ -101,7 +101,7 @@ sgx_sign: hypervm.manifest hypervm
 
 ifeq ($(SGX),1)
 GRAMINE = gramine-direct
-else
+else ifeq ($(SGX),0)
 GRAMINE = gramine-sgx
 endif
 

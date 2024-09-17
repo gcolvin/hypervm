@@ -32,11 +32,11 @@ To begin a session, a _HyperVM client_ sends a message to the _HyperVM_ on a con
       println!("Am I stupid?");
    }
 ```
-would cause the code for a very stupid brain to be copied to the file `/brain/trust/stupid.rs` and executed by _Hypercycle's_ `hypc-rust` VM.
+would cause the code for a very stupid brain to be copied to the temporary file `/brain/trust/stupid.rs` and executed by _Hypercycle's_ `hypc-rust` VM.
 
 ## HTTP Responses
 
-A _VM_ will, just prior to executing the program, respond with
+A _VM_ will, after a successful fork and just prior to executing the program, respond with
 ```
    HTTP/1.1 202 Accepted
 ```
