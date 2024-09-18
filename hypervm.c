@@ -9,7 +9,7 @@
 
 static const char USAGE[] =
    "\n"
-   "Usage: hypervm program address [[port] max-procs]\n"
+   "Usage: hypervm program address [[port]]\n"
    "\n"
    "   The hypervm loops spawning programs with standard I/O\n"
    "   mapped to a socket which is addressed by either an\n"

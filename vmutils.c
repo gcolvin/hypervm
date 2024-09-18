@@ -95,7 +95,7 @@ int main() {
    char buffer[BUF_SIZ];
    int n;
    while (n = read_line(STDIN_FILENO, BUF_SIZ, buffer) > 0) {
-      write(STDOUT_FILENO, buffer, BUF_SIZ);
+      write(STDOUT_FILENO, buffer, n);
       write(STDOUT_FILENO, "\n", 1);
    }
 }

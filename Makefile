@@ -1,4 +1,4 @@
-CFLAGS = -Wall -Wextra -std=c99 -pedantic -I/usr/include/python3.11/
+CFLAGS = -Wall -Wextra -std=c99 -pedantic
 OS := $(shell uname)
 
 ifeq ($(OS), Darwin)
