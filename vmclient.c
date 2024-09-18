@@ -3,8 +3,8 @@
 //
 // it connects a socket to a hypervm via a pathname or internet address
 
-const char USAGE[] =
-   "Usage: vmclient address [port] [< input] [> output]\n"
+static const char USAGE[] =
+   "Usage: vmclient vm code path address [port] [< input] [> output]\n"
    "\n"
    "   Connect a socket to a hypervm. \n"
    "     Address socket by either\n"
@@ -61,7 +61,40 @@ static int vmconnect_inet(const char* address, int port)
    return sockfd;
 }
 
-int vm_client(const char* address, int port)
+static void send_message(int sendfd, const char* vm, const char* code, const char* path) {
+
+	  // be sure we can access code file
+      struct stat stats;
+      int codefd = open(code, O_RDONLY);
+      if (codefd < 0)
+         ERR("codefd open");
+      if (fstat(codefd, &stats))
+         ERR("fstat");
+
+       // write header and copy code to connected VM
+      printf("POST %s HTTP/1.1\r\n"
+             "content-type: application/x-%s\r\n"
+             "content-length: %ld\r\n\r\n\r\n",
+             path, vm, stats.st_size);
+      copy_file(codefd, sendfd, 0);
+}
+
+static int receive_response(int recvfd) {
+
+      // wait for response line
+      char response[FILENAME_MAX];
+      if (read_line(recvfd, FILENAME_MAX, response) < 0)
+         ERR("receive_response read_line");
+
+//      if (strstr(response, "HTTP/1.1 202 Accepted") != response) {
+//         ERR(response);
+//         return EXIT_FAILURE;
+//      }
+      return EXIT_SUCCESS;
+}
+
+int vm_client(const char* vm, const char* code, const char* path,
+         const char* address, int port)
 {
    OK("vm_client");
    int sockfd;
@@ -89,11 +122,13 @@ int vm_client(const char* address, int port)
       if (close(recvfd) == -1)
          ERR("recvfd close");
 
-      // stream stdin to connected VM
+       // send message
+      send_message(sendfd, vm, code, path);
+
+     // stream stdin to connected VM
       if (copy_file(STDIN_FILENO, sendfd, -1) < 0)
          ERR("copy_file");
 
-      if (shutdown(sendfd, SHUT_WR) && errno != ENOTCONN)
       if (shutdown(sendfd, SHUT_WR) == -1 && errno != ENOTCONN)
          ERR("sendfd shutdown");
    } else {
@@ -102,6 +137,10 @@ int vm_client(const char* address, int port)
 
       if (close(sendfd) == -1)
          ERR("sendfd close");
+
+      // read response line
+      if (receive_response(recvfd) == EXIT_FAILURE)
+         ERR("receive_response");
 
       // stream connected VM to stdout
       if (copy_file(recvfd, STDOUT_FILENO, -1) < 0)
@@ -116,9 +155,9 @@ int vm_client(const char* address, int port)
 int main(int argc, char* argv[])
 {
    if (argc == 2)
-      return vm_client(argv[1], 0);
+      return vm_client(argv[1], argv[2], argv[3], argv[4], 0);
    else if (argc == 3)
-      return vm_client(argv[1], atoi(argv[2]));
+      return vm_client(argv[1], argv[2], argv[3], argv[4], atoi(argv[5]));
    else {
       printf(USAGE);
       exit(EXIT_FAILURE);

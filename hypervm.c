@@ -125,10 +125,13 @@ void hyper_vm(const char* program, const char* address, int port)
          // child process becomes the process executing the program file
          // optionally running in gramine/sgx enclave
          OK(program);
+         // child process becomes the process executing the program file
+         // optionally running in gramine/sgx enclave
+         OK(program);
          #if defined(GRAMINE)
-            execl("GRAMINE", program, program, NULL);
+            execl("GRAMINE", program, "hypervm", NULL);
          #else
-            execl(program, program, NULL);
+            execl(program, "hypervm", NULL);
          #endif
 
          // successful exec cannot return
@@ -139,11 +142,12 @@ void hyper_vm(const char* program, const char* address, int port)
 
 int main (int argc, char **argv)
 {
-   if (argc == 3)
-      hyper_vm(argv[1], argv[2], 0);
-   else if (argc == 4)
-      hyper_vm(argv[1], argv[2], atoi(argv[3]));
-   else
-     fprintf(stderr, USAGE);
-   exit(EXIT_FAILURE);
+    if (argc == 3)
+        hyper_vm(argv[1], argv[2], 0);
+    else if (argc == 4)
+        hyper_vm(argv[1], argv[2], atoi(argv[3]));
+    else {
+        fprintf(stderr, USAGE);
+        exit(EXIT_FAILURE);
+    }
 }
