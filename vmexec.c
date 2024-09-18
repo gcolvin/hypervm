@@ -28,12 +28,13 @@ static char* exec_path;
 // * field order matters
 // * whitespace doesn't matter
 // * case doesn't matter
+// * negative content length means read to EOF (for easier testing)
 // * some invalid names will parse OK
 // * either \n or \r\n end lines and empty line ends header
 static const char regex_post[] =
    "POST +/([0-9a-zA-Z_-/]+)/([0-9a-zA-Z_]+) +HTTP/1.1((\r\n)|(\n))"
    "content-type: +application/x-([0-9a-zA-Z_-]+)((\r\n)|(\n))"
-   "content-length: +([0-9])+((\r\n)|(\n))((\r\n)|(\n))";
+   "content-length: +([0-9]-)+((\r\n)|(\n))((\r\n)|(\n))";
 
 // should be more than enough. if not the post will fail with 400 Bad Request
 static char header[4*FILENAME_MAX];
@@ -67,7 +68,7 @@ static int parse_header()
    fields.file   = header + match[1].rm_so; header[match[1].rm_eo] = 0;
    fields.vm     = header + match[2].rm_so; header[match[2].rm_eo] = 0;
    fields.length = header + match[3].rm_so; header[match[3].rm_eo] = 0;
-   
+
    return 0;
 }
 

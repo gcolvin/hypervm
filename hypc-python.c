@@ -2,6 +2,9 @@
 #include <Python.h>
 #include "vmutils.h"
 
+static const char USAGE[] =
+   "Usage: hypc_python python_file [--lint]\n";
+
 int run_python(const char* python_file, const char* lint)
 {
    // open the program file and unlink so it will be gone when process exits
@@ -19,7 +22,7 @@ int run_python(const char* python_file, const char* lint)
          ERR("sprintf");
       err = system(command);
       if (err)
-         ERR("command");
+         ERR(command);
    }
 
    // crank up python and run the python_file
@@ -35,8 +38,8 @@ int run_python(const char* python_file, const char* lint)
 
 int main(int argc, char **argv)
 {
-   if (argc < 2)
-      ERR("run_python <python_file>");
+   if (argc != 3)
+      fprintf(stderr, USAGE);
    return run_python(argv[1], argv[2]);
 }
 

@@ -1,6 +1,6 @@
 POST thru.py HTTP/1.1
 content-type: application/x-hypc-python
-content-length: 95
+content-length: -1
 
 
 while True:

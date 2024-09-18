@@ -154,12 +154,12 @@ int vm_client(const char* vm, const char* code, const char* path,
 
 int main(int argc, char* argv[])
 {
-   if (argc == 2)
+   if (argc == 5)
       return vm_client(argv[1], argv[2], argv[3], argv[4], 0);
-   else if (argc == 3)
+   else if (argc == 6)
       return vm_client(argv[1], argv[2], argv[3], argv[4], atoi(argv[5]));
    else {
-      printf(USAGE);
+      fprintf(stderr, USAGE);
       exit(EXIT_FAILURE);
    }
 }
