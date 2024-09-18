@@ -74,7 +74,7 @@ static void send_message(int sendfd, const char* vm, const char* code, const cha
        // write header and copy code to connected VM
       printf("POST %s HTTP/1.1\r\n"
              "content-type: application/x-%s\r\n"
-             "content-length: %ld\r\n\r\n\r\n",
+             "content-length: %lld\r\n\r\n\r\n",
              path, vm, stats.st_size);
       copy_file(codefd, sendfd, 0);
 }

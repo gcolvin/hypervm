@@ -28,6 +28,7 @@
    #define OK(msg)   fprintf(stderr, "%d: OK   %s\n", getpid(), msg)
    #define WARN(msg) (fprintf(stderr, "WARN %s %d=%s %s %d\n", \
                               msg, errno, strerror(errno), __FILE__, __LINE__), \
+                      exit(EXIT_FAILURE))
 #endif
 #define ERR(msg)  (fprintf(stderr, "ERR  %s %d=%s %s %d\n", \
                               msg, errno, strerror(errno), __FILE__, __LINE__), \
