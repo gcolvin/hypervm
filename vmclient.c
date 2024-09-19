@@ -86,10 +86,10 @@ static int receive_response(int recvfd) {
       if (read_line(recvfd, FILENAME_MAX, response) < 0)
          ERR("receive_response read_line");
 
-//      if (strstr(response, "HTTP/1.1 202 Accepted") != response) {
-//         ERR(response);
-//         return EXIT_FAILURE;
-//      }
+      if (strstr(response, "HTTP/1.1 202 Accepted") == NULL) {
+         ERR(response);
+         return EXIT_FAILURE;
+      }
       return EXIT_SUCCESS;
 }
 

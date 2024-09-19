@@ -125,9 +125,6 @@ void hyper_vm(const char* program, const char* address, int port)
          // child process becomes the process executing the program file
          // optionally running in gramine/sgx enclave
          OK(program);
-         // child process becomes the process executing the program file
-         // optionally running in gramine/sgx enclave
-         OK(program);
          #if defined(GRAMINE)
             execl("GRAMINE", program, "hypervm", NULL);
          #else

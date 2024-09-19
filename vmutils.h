@@ -30,9 +30,14 @@
                               msg, errno, strerror(errno), __FILE__, __LINE__), \
                       exit(EXIT_FAILURE))
 #endif
+
 #define ERR(msg)  (fprintf(stderr, "ERR  %s %d=%s %s %d\n", \
-                              msg, errno, strerror(errno), __FILE__, __LINE__), \
+                           msg, errno, strerror(errno), __FILE__, __LINE__), \
                    exit(EXIT_FAILURE))
+
+#define HTTP(msg) \
+                  (fprintf(stdout, "ERR  $d=%s %d=%s %s %d\n", \
+                           msg, errno, strerror(errno), __FILE__, __LINE__)) \
 
 // safe I/O
 int copy_file(int infd, int outfd, long max);

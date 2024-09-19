@@ -11,7 +11,7 @@ int run_python(const char* python_file, const char* lint)
    FILE *fp = fopen(python_file, "r");
    unlink(python_file);
    if (!fp)
-      ERR("fopen");
+      ERR(python_file);
 
    // accept only error-free programs
    int err = 0;
@@ -38,8 +38,12 @@ int run_python(const char* python_file, const char* lint)
 
 int main(int argc, char **argv)
 {
-   if (argc != 3)
-      fprintf(stderr, USAGE);
-   return run_python(argv[1], argv[2]);
+   fprintf(stderr,
+      "argc=%d argv[0]=%s argv[1]=%s argv[2]=%sn",
+      argc,argv[0],argv[1],argv[2]);
+   if (2 <= argc && argc <= 3)
+      return run_python(argv[1], argv[2]);
+   fprintf(stderr, USAGE);
+   return(EXIT_FAILURE);
 }
 
