@@ -9,17 +9,18 @@
 
 static const char USAGE[] =
    "\n"
-   "Usage: hypervm program address [[port]]\n"
+   "Usage: hypervm address[:port] executable [args]\n"
    "\n"
-   "   The hypervm loops spawning programs with standard I/O\n"
-   "   mapped to a socket which is addressed by either an\n"
+   "   The hypervm loops listening for connections at an address - either an\n"
    "   * AF_LOCAL pathname or an\n"
-   "   * AF_INET IP address (dotted decimal) and port number.\n"
+   "   * AF_INET IP address (dotted decimal) and colon-separated port number.\n"
+   "   It spawns an executable [taking optional args] with standard I/O mapped to\n"
+   "   the connected socket.\n"
    "\n"
-   "The primary program for spawning VMs is vmexec, which\n"
+   "The provided executable for spawning VMs is vmexec, which\n"
    "reads an HTTP header from stdin to determine which VM to\n"
    "execute and how much code to read, then copies the code to \n"
-   "a temporary file and exec()'s the VM.\n"
+   "a temporary file and exec()'s the VM."
    "\n";
 
 static int bind_local(const char* pathname)
@@ -28,7 +29,6 @@ static int bind_local(const char* pathname)
    int sockfd;
    if ((sockfd = socket(AF_LOCAL, SOCK_STREAM, 0)) == -1)
       ERR("socket");
-   OK("socket");
 
    // path must not be in use
    if (unlink(pathname) == -1 && errno != ENOENT)
@@ -74,10 +74,9 @@ static int bind_inet(const char* address, int port)
    return sockfd;
 }
 
-void hyper_vm(const char* program, const char* address, int port)
+void hyper_vm(const char* address, int port, const char* executable, char** args)
 {
-   OK("enter hypervm");
-   OK(program);
+   OK("hypervm");
 
    // zombie apocalypse prevention
    if (signal(SIGCHLD, SIG_IGN) == SIG_ERR)
@@ -102,34 +101,30 @@ void hyper_vm(const char* program, const char* address, int port)
          ERR("accept");
       OK("accept");
 
-      // fork off a child process for program to handle connection
+      // fork off a child process for executable to handle connection
       // close unused file descriptors
       pid_t pid = fork();
       if (pid < 0)
          ERR("fork");
       else if (pid > 0) {
-         OK("parent");
+         OK("hypervm parent");
          if (close(connfd) == -1)
             ERR("close connfd");
       } else {
-         OK("child");
+         OK("hypervm child");
          if (close(sockfd) == -1)
             ERR("close sockfd");
 
-         // connected socket becomes stdio for program
+         // connected socket becomes stdio for executable
          if (dup2(connfd, STDIN_FILENO) == -1)
             ERR("dup2 stdin");
          if (dup2(connfd, STDOUT_FILENO) == -1)
             ERR("dup2 stdout");
 
-         // child process becomes the process executing the program file
-         // optionally running in gramine/sgx enclave
-         OK(program);
-         #if defined(GRAMINE)
-            execl("GRAMINE", program, "hypervm", NULL);
-         #else
-            execl(program, "hypervm", NULL);
-         #endif
+         // child process becomes the process executing the executable file
+         // optionally running in gramine/sgx or other enclave
+         OK("hypervm execv");
+         execv(executable, args);
 
          // successful exec cannot return
          ERR("execl");
@@ -139,12 +134,25 @@ void hyper_vm(const char* program, const char* address, int port)
 
 int main (int argc, char **argv)
 {
-    if (argc == 3)
-        hyper_vm(argv[1], argv[2], 0);
-    else if (argc == 4)
-        hyper_vm(argv[1], argv[2], atoi(argv[3]));
-    else {
+    if (argc < 3) {
         fprintf(stderr, USAGE);
         exit(EXIT_FAILURE);
     }
+
+   // parse program args
+   char* address = argv[1];
+   int port = 0;
+   char* pp;
+   if ((pp = strchr(address, ':'))) {
+      *pp++ = 0;
+      port = atoi(pp);
+   }
+   int vc = 2, narg = 0;
+   char* program = argv[vc];
+   char** args = calloc(argc - vc, sizeof(char*));
+   while (vc < argc)
+      args[narg++] = argv[vc++];
+   args[narg] = 0;
+
+   hyper_vm(address, port, program, args);
 }

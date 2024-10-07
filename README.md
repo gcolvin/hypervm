@@ -1,8 +1,8 @@
 # The _HyperVM_
 
-A _HyperVM_ is not a _VM_.  It is a server of _VMs_.  Which _VMs_?  A _VM_ can be any program meeting the simple requirement of connecting with a compatible client via a socket.  Yes, that simple, though most will actually execute computer programs.
+A _HyperVM_ is not a _VM_.  It is a server of _VMs_.
 
-A _HyperVM_ receives one message with embedded code from each client and spawns a _VM_ to execute the code. _VMs_ for different languages and purposes are easy to support -- we are beginning with Python and Rust.
+A _HyperVM_ receives a message with embedded code from a client and spawns a _VM_ to execute the code. _VMs_ for different languages and purposes are easy to support -- we are beginning with Python and Rust.
 
 The execution of a _VM_ is intended to be (reasonably) secure when embedded in a libOS, lifted into a trusted execution environment, and run on a hypervisor.  We will begin with the Gramine libOS, SGX enclaves, and the KVM hypervisor, typically delivered as a Docker.
 

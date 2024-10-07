@@ -5,13 +5,8 @@
 // return 0 on success or EOF, negative on failure
 int copy_file(int infd, int outfd, long max)
 {
-   #ifdef PIPE_BUF
-      #define BUF_SIZ PIPE_BUF
-   #else
-      #define BUF_SIZ 512
-   #endif
    char buffer[BUF_SIZ];
-   bzero(buffer, BUF_SIZ);
+   memset(buffer, 0, BUF_SIZ);
 
    unsigned long ncopy = 0, maxcopy = max; // assume -1 converts to maximum positive
    int nread = 0, nwrit = 0;
@@ -23,7 +18,7 @@ int copy_file(int infd, int outfd, long max)
                nread = 0;
                continue;
             }
-            bzero(buffer, BUF_SIZ);
+            memset(buffer, 0, BUF_SIZ);
             WARN("read");
             return -1;
          }
@@ -38,51 +33,68 @@ int copy_file(int infd, int outfd, long max)
                nwrit = 0;
                continue;
             }
-            bzero(buffer, BUF_SIZ);
+            memset(buffer, 0, BUF_SIZ);
             WARN("write");
             return -1;
          }
       }
    }
-   bzero(buffer, BUF_SIZ);
+   memset(buffer, 0, BUF_SIZ);
    return ncopy;
 }
 
-// read line from file into buffer, very carefully:
-//    input line is \n, \r\n or EOF termimated
-//....must read one byte at a time so tail after terminator remains available
+// read all and only line from file into buffer, very carefully:
+//    input line is \r\n, \n, \0 or EOF termimated,
+//    must read one byte at a time:
+//        so tail after terminator remains available
 // on success:
 //    buffer is zero filled after line to end of buffer
-//    return line length (not including zero fill)
+//    return line length (including first, terminating zero)
 // on failure:
 //    buffer is zero filled
-//    return negative read error or 0 on buffer overflow
-int read_line(int fd, int max, char buffer[max]) {
-   int i = 0;
-   bzero(buffer, max);
-   for (;; ++i) {
-      if (i == max) {         // buffer overflow
-         bzero(buffer, max);
-         return -1;
-      }
+//    return negative read error
+// who knew it could be so difficult?
+static int read_char(int fd)
+{
+   for (;;) {
       char c;
       int n = read(fd, &c, 1);
       if (n < 0) {
-         if (errno == EINTR)  // interrupted by signal, try again
+         if (errno == EINTR)     // interrupted by signal, try again
             continue;
-         bzero(buffer, max);
-         WARN("read");
          return n;
       }
-      if (n == 0)
-         return 0;            // EOF
-      if (c == '\r')          // ignore embedded \r (NOTE: not quite right)
-         continue;
-      buffer[i] = c;
-      if (c == '\n')          // leave termiating \n at end of string
-         break;
+      if (n == 0)                // EOF
+         return 0;
+      return c;
    }
-   return i + 1;
+}
+int read_line(int fd, int max, char buffer[max]) {
+   int i = 0, c = 0;
+   memset(buffer, 0, max);
+   for (;; ++i) {
+      if (i == max) {            // buffer overflow
+         memset(buffer, 0, max);
+         return -1;
+      }
+      c = read_char(fd);
+      if (c < 0) {
+         memset(buffer, 0, max);
+         WARN("read");
+         return c;
+      }
+      buffer[i] = c;
+      if (c == 0)                // EOF
+         break;
+      if (c == '\n') {           // EOL
+         buffer[i] = 0;
+         if (i > 0)
+            if (buffer[i-1] == '\r')
+               buffer[--i] = 0;
+         break;
+      }
+   }
+   return i;
 }
 
 #if 0

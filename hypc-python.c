@@ -3,31 +3,32 @@
 #include "vmutils.h"
 
 static const char USAGE[] =
-   "Usage: hypc_python python_file [--lint]\n";
+   "Usage: hypc_python python_file [[subcommand [[--arg] ...] ...]\n";
 
-int run_python(const char* python_file, const char* lint)
+int run_python(const char* python_file, int argc, char **argv)
 {
-   // open the program file and unlink so it will be gone when process exits
+   // fail fast if no program
    FILE *fp = fopen(python_file, "r");
-   unlink(python_file);
    if (!fp)
       ERR(python_file);
 
-   // accept only error-free programs
-   int err = 0;
-   if (lint && strcmp(lint, "--lint") == 0) {
-      char command[22 + FILENAME_MAX];
-      err = sprintf(command, "pylint --errors-only %s", python_file);
-      if (err < 0)
-         ERR("sprintf");
-      err = system(command);
-      if (err)
+   // optionally run sub-commands, like pylint, before running program
+   if (argc) {
+      char* command = malloc((1 + argc)*(32 + FILENAME_MAX));
+      while (argc--) {
+         if ((command = strcat(command, " "))      == NULL) ERR("strcat");
+         if ((command = strcat(command, *argv++))  == NULL) ERR("strcat");
+      }
+      if ((command = strcat(command, " "))         == NULL) ERR("strcat");
+      if ((command = strcat(command, python_file)) == NULL) ERR("strcat");
+      if (system(command))
          ERR(command);
+      free(command);
    }
 
    // crank up python and run the python_file
    Py_Initialize();
-   err = PyRun_SimpleFile(fp, python_file);
+   int err = PyRun_SimpleFile(fp, python_file);
    fclose(fp);
    if (err)
       ERR("PyRun_SimpleFile");
@@ -38,11 +39,8 @@ int run_python(const char* python_file, const char* lint)
 
 int main(int argc, char **argv)
 {
-   fprintf(stderr,
-      "argc=%d argv[0]=%s argv[1]=%s argv[2]=%sn",
-      argc,argv[0],argv[1],argv[2]);
-   if (2 <= argc && argc <= 3)
-      return run_python(argv[1], argv[2]);
+   if (2 <= argc)
+      return run_python(argv[1], argc - 2, &argv[2]);
    fprintf(stderr, USAGE);
    return(EXIT_FAILURE);
 }

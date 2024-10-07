@@ -19,138 +19,122 @@
 //
 #include "vmutils.h"
 
-static const char USAGE[] =
-   "Usage: vmexec post_path\n";
-
-// parse header by abusing regex -- not yet worth effort to fully comply with RFC
-// * order doesn't matter, not even first line
-// * whitespace doesn't matter
-// * case doesn't matter
-// * negative content length means read to EOF (for easier testing)
-// * invalid fields might parse OK
-// * either \n or \r\n end lines and empty line ends header
-
-static const char regex_path[]   = "\nPOST +/([0-9a-zA-Z_-/]+)";
-static const char regex_file[]   = "/([0-9a-zA-Z_]+) +HTTP/1.1((\r\n)|(\n))";
-static const char regex_vm[]     = "\ncontent-type: +application/x-([0-9a-zA-Z_-]+)((\r\n)|(\n))";
-static const char regex_length[] = "\ncontent-length: +([0-9-])+((\r\n)|(\n))((\r\n)|(\n))";
+// simple header parser-- not worth effort to fully enforce RFC
+// * case doesn't matter (much)
+// * last matching line for field name is used
+// * multiple lines for name are ignored
+// * some invalid file names might parse OK and some valid ones might not
+// * negative content length means read to EOF (extension for easier testing)
+// * \r\n, \n and EOF end lines
+// * two empty lines end header
 
 // should be more than enough. if not the post will fail with 400 Bad Request
-static char header[4*FILENAME_MAX];
+#define MAX_LINE (FILENAME_MAX+32)
 
-// fields are parsed as pointers into header content
+// fields are parsed as copies of header content
 static struct {
-   const char *path;
-   const char *file;
-   const char *vm;
-   const char *length;
+   char path[FILENAME_MAX];
+   char file[FILENAME_MAX];
+   char vm[FILENAME_MAX];
+   char length[FILENAME_MAX];
 } fields;
 
-// find first match for regex in header, null terminate the match, and return its address
-static const char* regex_match(const char* regex) {
-
-   // compile and execute regular expressions
-   regex_t fieldx;
-   int err = regcomp(&fieldx, regex, REG_EXTENDED|REG_ICASE);
-   if (!err) {
-      regmatch_t match[4];
-      int len = regexec(&fieldx, header, 3, match, 0);
-      regfree(&fieldx);
-      if (len != -1) {
-         header[match[0].rm_eo] = 0;
-         return header + match[0].rm_so;
-      }
-   }
-
-   regmatch_t match[4];
-
-   err = regcomp(&fieldx, regex, REG_EXTENDED|REG_ICASE);
-   if (err) {
-      HTTP("HTTP/1.1 400 Bad Request %d=%s\r\n\r\n");
-      ERR("regex_match");
-   }
-
-   int len = regexec(&fieldx, header, 3, match, 0);
-   regfree(&fieldx);
-   if (len == -1) {
-      HTTP("HTTP/1.1 400 Bad Request %d=%s\r\n\r\n");
-      ERR("regex_match");
-   }
-
-   header[match[0].rm_eo] = 0;
-   return header + match[0].rm_so;
-}
-
-// parse and null-terminate fields from header
+// parse out header fields from stdin
 static int parse_header()
 {
-   fields.path   = regex_match(regex_path);
-   fields.file   = regex_match(regex_file);
-   fields.vm     = regex_match(regex_vm);
-   fields.length = regex_match(regex_length);
+   int n = 0;
+   char line[MAX_LINE];
+   for (int i=0, blanks=0; (n = read_line(STDIN_FILENO,sizeof(line),line)); ++i) {
+      if ((n < 0))
+         return -1;
+      if ((n = 1)) {
+         if (++blanks == 2)   // two blank lines end header
+            break;
+         else
+            blanks = 0;
+      }
+      char scan[MAX_LINE];
+      if (i == 0) {
+         if (sscanf(line, "POST %[0-9a-zA-Z/._-] HTTP/1.1", fields.file) == 0)
+            return -1;
+      } else {
+         if (sscanf(line, "%s application/x-%[0-9a-zA-Z/._-]", scan, fields.vm)) {
+            if (strcasecmp(scan,"content-type:") == 0)
+               continue;
+         }
+         if (sscanf(line, "%s %[0-9-]", scan, fields.length)) {
+            if (strcasecmp(scan,"content-length:") == 0)
+               continue;
+         }
+         return -1;
+      }
+   }
    return 0;
 }
 
-// names of the VM binary for execl(), and the message containing the code to run
-static char vm_bin[FILENAME_MAX];
-static char vm_code[FILENAME_MAX];
-
 // copy message contents to source code file
-static int copy_vm_code(const char* vm_path)
+static int post_vm_code()
 {
-   snprintf(vm_bin, FILENAME_MAX, "./%s/%s", vm_path, fields.vm);
-   snprintf(vm_code, FILENAME_MAX, "./%s/%s",fields.path, fields.file);
-   int codefd = open(vm_code, O_WRONLY);
-   if (codefd == -1)
+
+   // temporary file for source code contained in message
+   int codefd = open(fields.file, O_RDWR|O_CREAT|O_TRUNC);
+   if (codefd == -1) {
+      HTTP("500 Internal Server Error");
+      ERR(fields.file);
       return codefd;
-   return copy_file(STDIN_FILENO, codefd, atol(fields.length));
+   }
+
+   int err = copy_file(STDIN_FILENO, codefd, atol(fields.length));
+   return err;
 }
 
-// parse header fields and copy code into paths for exec
+// parse header fields into files and paths for exec
 // send appropriate HTTP responses for errors or success
-static void post_message(const char* vm_path)
+static void post_message()
 {
    errno = 0;
-   if (read(STDIN_FILENO, header, sizeof(header)) == -1) {
-      HTTP("HTTP/1.1 400 Bad Request %d=%s\r\n\r\n");
-      ERR("read_header");
-   }
-   errno = 0;
    if (parse_header() == -1) {
-      HTTP("HTTP/1.1 400 Bad Request %d=%s\r\n\r\n");
+      HTTP("400 Bad Request");
       ERR("parse_header");
    }
    errno = 0;
-   if (copy_vm_code(vm_path) == -1) {
-      HTTP("HTTP/1.1 404 Not Found %d=%s\r\n\r\n");
-      ERR("copy_vm_code");
+   if (post_vm_code() == -1) {
+      HTTP("500 Internal Server Error");
+      ERR("post_fields.file");
    }
-   printf("HTTP/1.1 202 Accepted\r\n\r\n");
+   const char* msg = "HTTP/1.1 202 Accepted\r\n\r\n";
+   write(STDOUT_FILENO,msg,strlen(msg));
 }
 
 // forked by HyperVM to exec() code in specified VM
-void vm_exec(const char* vm_path)
+void vm_exec(char** args)
 {
-   // post message containing vm code to temporary file for exec by vm_bin
-   post_message(vm_path);
+   OK("vmexec");
+
+   // post message containing vm code to temporary file for exec bY VM
+   post_message();
 
    // keep your hands to yourself
    umask(S_IRWXU);
 
    // become VM process to exec code
-   execl(vm_bin, fields.file, vm_code, (char*)NULL);
+   OK("vmexec execve");
+   args[0] = fields.vm;
+   args[1] = fields.file;
+   execv(fields.vm, args);
 
    // successful exec does not returm
-   HTTP("HTTP/1.1 500 Internal Server Error");
-   ERR("execl");
+   HTTP("500 Internal Server Error");
+   ERR(fields.vm);
 }
 
-int main(int argc, char**argv)
+// arguments are passed on to VM
+int main(int argc, char** argv)
 {
-   if (argc == 2) {
-      vm_exec(argv[1]);
-   } else {
-      printf(USAGE);
-      exit(EXIT_FAILURE);
+   if (argc > 0) {
+      char** args = calloc(argc + 1, sizeof(char*));
+      for (int i=0, j=1; i < argc; ++i, ++j)
+         args[j] = argv[i];
+      vm_exec(args);
    }
 }
