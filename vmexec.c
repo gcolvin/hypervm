@@ -77,7 +77,7 @@ static int post_vm_code()
 {
 
    // temporary file for source code contained in message
-   int codefd = open(fields.file, O_RDWR|O_CREAT|O_TRUNC);
+   int codefd = open(fields.file, O_RDWR|O_CREAT|O_TRUNC, S_IRWXU);
    if (codefd == -1) {
       HTTP("500 Internal Server Error");
       ERR(fields.file);
