@@ -16,11 +16,12 @@ int run_python(const char* python_file, int argc, char **argv)
    if (argc) {
       char* command = malloc((1 + argc)*(32 + FILENAME_MAX));
       while (argc--) {
-         if ((command = strcat(command, " "))      == NULL) ERR("strcat");
-         if ((command = strcat(command, *argv++))  == NULL) ERR("strcat");
+         strcat(command, " ");
+         strncat(command, *argv++, FILENAME_MAX);
       }
-      if ((command = strcat(command, " "))         == NULL) ERR("strcat");
-      if ((command = strcat(command, python_file)) == NULL) ERR("strcat");
+      // name of python input file is appended last
+      strcat(command, " ");
+      strncat(command, python_file, FILENAME_MAX);
       if (system(command))
          ERR(command);
       free(command);
