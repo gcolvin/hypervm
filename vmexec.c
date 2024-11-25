@@ -31,6 +31,7 @@
 
 // fields are parsed as copies of header content
 static struct {
+   char method[FILENAME_MAX];
    char path[FILENAME_MAX];
    char file[FILENAME_MAX];
    char vm[FILENAME_MAX];
@@ -40,6 +41,7 @@ static struct {
 // parse out header fields from stdin
 static int parse_header()
 {
+   errno = 0;
    int n = 0;
    char line[MAX_LINE];
    for (int i=0, blanks=0; (n = read_line(STDIN_FILENO,sizeof(line),line)); ++i) {
@@ -53,8 +55,15 @@ static int parse_header()
       }
       char scan[MAX_LINE];
       if (i == 0) {
-         if (sscanf(line, "POST %[0-9a-zA-Z/._-] HTTP/1.1", fields.file) == 0)
+         if (sscanf(line, "%s %[0-9a-zA-Z/._-] HTTP/1.1", fields.method, fields.file) == 0)
             return -1;
+         if (strcmp(fields.method, "POST") == 0)
+            continue;
+         if (strcmp(fields.method, "PUT") == 0)
+            continue;
+         if (strcmp(fields.method, "GET") == 0)
+            continue;
+         return -1;
       } else {
          if (fields.vm[0] == 0)
             if (sscanf(line, "%s application/x-%[0-9a-zA-Z/._-]", scan, fields.vm)) {
@@ -72,16 +81,19 @@ static int parse_header()
    return 0;
 }
 
-// copy message contents to source code file
-static int post_vm_code()
+// copy code in message to fields.file
+int copy_code(bool is_temp)
 {
-   // temporary file for source code contained in message
+   // file for source code contained in message
    int codefd = open(fields.file, O_RDWR|O_CREAT|O_TRUNC, S_IRWXU);
    if (codefd == -1) {
       HTTP("500 Internal Server Error");
       ERR(fields.file);
       return codefd;
    }
+   // make it go away when program does
+   if (is_temp)
+      unlink(fields.file);
 
    int err = copy_file(STDIN_FILENO, codefd, atol(fields.length));
    return err;
@@ -89,26 +101,32 @@ static int post_vm_code()
 
 // parse header fields into files and paths for exec
 // send appropriate HTTP responses for errors or success
-static void post_message()
+static void vm_exec(int argc, char** argv)
 {
-   errno = 0;
    if (parse_header() == -1) {
       HTTP("400 Bad Request");
       ERR("parse_header");
    }
-   errno = 0;
-   if (post_vm_code() == -1) {
-      HTTP("500 Internal Server Error");
-      ERR("post_fields.file");
+   if (strcmp(fields.method, "POST") == 0) {
+      copy_code(true);
    }
-   const char* msg = "HTTP/1.1 202 Accepted\r\n\r\n";
-   write(STDOUT_FILENO,msg,strlen(msg));
-}
+   if (strcmp(fields.method, "PUT") == 0) {
+      copy_code(false);
+   } else if (strcmp(fields.method, "GET") == 0) {
+      // for GET the code is already there
+   } else {
+      // we don't support anything ekse
+      HTTP("400 Bad Request");
+      ERR("parse_header");
+   }
 
-// forked by HyperVM to exec() code in specified VM
-void vm_exec(char** args)
-{
-   OK("vmexec");
+   // shift args to make room for vm path and code file
+   char** args = calloc(argc + 1, sizeof(char*));
+   for (int i=1, j=2; i < argc; ++i, ++j) {
+      argv[j] = argv[i];
+   }
+   args[0] = fields.vm;
+   args[1] = fields.file;
 
    // keep your hands to yourself
    umask(S_IRWXU);
@@ -118,8 +136,6 @@ void vm_exec(char** args)
 
    // become VM process to exec code
    OK("vmexec execve");
-   args[0] = fields.vm;
-   args[1] = fields.file;
    execv(fields.vm, args);
 
    // successful exec does not return
@@ -127,13 +143,11 @@ void vm_exec(char** args)
    ERR(fields.vm);
 }
 
-// arguments are passed on to VM
 int main(int argc, char** argv)
 {
-   if (argc > 0) {
-      char** args = calloc(argc + 1, sizeof(char*));
-      for (int i=0, j=1; i < argc; ++i, ++j)
-         args[j] = argv[i];
-      vm_exec(args);
-   }
+    if (argc < 2) {
+       HTTP("400 Bad Request");
+       ERR("vmexec arg<3");
+    }
+    vm_exec(argc, argv);
 }

@@ -44,7 +44,7 @@ int copy_file(int infd, int outfd, long max)
 }
 
 // read all and only line from file into buffer, very carefully:
-//    input line is \r\n, \n, \0 or EOF termimated,
+//    input line is \r\n, \n, \0 or EOF terminated,
 //    must read one byte at a time:
 //        so tail after terminator remains available
 // on success:

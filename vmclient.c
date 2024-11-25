@@ -4,7 +4,7 @@
 // it connects a socket to a hypervm via a pathname or internet address
 
 static const char USAGE[] =
-   "Usage: vmclient address[:port] vm code [< input] [> output]\n"
+   "Usage: vmclient address[:port] code [< input] [> output]\n"
    "\n"
    "   Connect a socket to a hypervm. \n"
    "     Address socket by either\n"
@@ -60,7 +60,7 @@ static int vmconnect_inet(const char* address, int port)
    return sockfd;
 }
 
-static void send_message(int sendfd, const char* vm, const char* code)
+static void send_message(int sendfd, const char* code)
 {
    // be sure we can access code file
    struct stat stats;
@@ -88,7 +88,7 @@ static int receive_response(int recvfd)
    return EXIT_SUCCESS;
 }
 
-int vm_client(const char* address, int port, const char* vm, const char* code)
+int vm_client(const char* address, int port, const char* code)
 {
    OK("vm_client");
    int sockfd;
@@ -117,7 +117,7 @@ int vm_client(const char* address, int port, const char* vm, const char* code)
          ERR("recvfd close");
 
       // send message
-      send_message(sendfd, vm, code);
+      send_message(sendfd, code);
 
       // stream stdin to connected VM
       if (copy_file(STDIN_FILENO, sendfd, -1) < 0)
@@ -148,7 +148,7 @@ int vm_client(const char* address, int port, const char* vm, const char* code)
 
 int main(int argc, char* argv[])
 {
-   if (argc < 4) {
+   if (argc < 3) {
       fprintf(stderr, USAGE);
       exit(EXIT_FAILURE);
    }
@@ -159,5 +159,5 @@ int main(int argc, char* argv[])
       *pp++ = 0;
       port = atoi(pp);
    }
-   return vm_client(address, port, argv[2], argv[3]);
+   return vm_client(address, port, argv[2]);
 }
