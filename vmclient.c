@@ -121,7 +121,7 @@ int vm_client(const char* address, int port, const char* vm, const char* code)
 
       // stream stdin to connected VM
       if (copy_file(STDIN_FILENO, sendfd, -1) < 0)
-         ERR("copy_file");
+         ERR("recvfd copy_file");
 
       if (shutdown(sendfd, SHUT_WR) == -1 && errno != ENOTCONN)
          ERR("sendfd shutdown");
@@ -138,7 +138,7 @@ int vm_client(const char* address, int port, const char* vm, const char* code)
 
       // stream connected VM to stdout
       if (copy_file(recvfd, STDOUT_FILENO, -1) < 0)
-         ERR("copy_file");
+         ERR("recvfd copy_file");
 
       if (close(recvfd))
          ERR("recvfd close");

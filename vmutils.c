@@ -7,7 +7,7 @@ int copy_file(int infd, int outfd, long max)
 {
    char buffer[BUF_SIZ];
    memset(buffer, 0, BUF_SIZ);
-
+   if (max == 0) max = -1;
    unsigned long ncopy = 0, maxcopy = max; // assume -1 converts to maximum positive
    int nread = 0, nwrit = 0;
    for (; ncopy < maxcopy; ncopy += nwrit) {

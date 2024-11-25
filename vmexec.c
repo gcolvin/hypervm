@@ -7,6 +7,7 @@
 //   [content-type: application/x-<vm>]
 //   [content-length: <n code bytes>]
 //
+//
 //   <source code bytes>
 //
 // Response:
@@ -19,17 +20,14 @@
 //
 #include "vmutils.h"
 
-// simple header parser-- not worth effort to fully enforce RFC
-// * case doesn't matter (much)
-// * last matching line for field name is used
-// * multiple lines for name are ignored
-// * some invalid file names might parse OK and some valid ones might not
-// * negative content length means read to EOF (extension for easier testing)
+// simple header parser-- nowhere worth the effort to fully implement RFC
+// * path names restricted to [0-9a-zA-Z/._-]
 // * \r\n, \n and EOF end lines
 // * two empty lines end header
+// * absent content length line means read to EOF
 
 // should be more than enough. if not the post will fail with 400 Bad Request
-#define MAX_LINE (FILENAME_MAX+32)
+#define MAX_LINE (FILENAME_MAX/64*64+64)
 
 // fields are parsed as copies of header content
 static struct {
@@ -58,14 +56,16 @@ static int parse_header()
          if (sscanf(line, "POST %[0-9a-zA-Z/._-] HTTP/1.1", fields.file) == 0)
             return -1;
       } else {
-         if (sscanf(line, "%s application/x-%[0-9a-zA-Z/._-]", scan, fields.vm)) {
-            if (strcasecmp(scan,"content-type:") == 0)
-               continue;
-         }
-         if (sscanf(line, "%s %[0-9-]", scan, fields.length)) {
-            if (strcasecmp(scan,"content-length:") == 0)
-               continue;
-         }
+         if (fields.vm[0] == 0)
+            if (sscanf(line, "%s application/x-%[0-9a-zA-Z/._-]", scan, fields.vm)) {
+               if (strcasecmp(scan,"content-type:") == 0)
+                  continue;
+            }
+         if (fields.length[0] == 0)
+            if (sscanf(line, "%s %[0-9-]", scan, fields.length)) {
+               if (strcasecmp(scan,"content-length:") == 0)
+                  continue;
+            }
          return -1;
       }
    }
@@ -75,7 +75,6 @@ static int parse_header()
 // copy message contents to source code file
 static int post_vm_code()
 {
-
    // temporary file for source code contained in message
    int codefd = open(fields.file, O_RDWR|O_CREAT|O_TRUNC, S_IRWXU);
    if (codefd == -1) {
@@ -111,11 +110,11 @@ void vm_exec(char** args)
 {
    OK("vmexec");
 
-   // post message containing vm code to temporary file for exec bY VM
-   post_message();
-
    // keep your hands to yourself
    umask(S_IRWXU);
+
+   // post message containing vm code to temporary file for exec bY VM
+   post_message();
 
    // become VM process to exec code
    OK("vmexec execve");
@@ -123,7 +122,7 @@ void vm_exec(char** args)
    args[1] = fields.file;
    execv(fields.vm, args);
 
-   // successful exec does not returm
+   // successful exec does not return
    HTTP("500 Internal Server Error");
    ERR(fields.vm);
 }

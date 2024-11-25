@@ -145,14 +145,7 @@ int main (int argc, char **argv)
    char* pp;
    if ((pp = strchr(address, ':'))) {
       *pp++ = 0;
-      port = atoi(pp);
+      port = atoi(++pp);
    }
-   int vc = 2, narg = 0;
-   char* program = argv[vc];
-   char** args = calloc(argc - vc, sizeof(char*));
-   while (vc < argc)
-      args[narg++] = argv[vc++];
-   args[narg] = 0;
-
-   hyper_vm(address, port, program, args);
+   hyper_vm(address, port, argv[2], argv+2);
 }
