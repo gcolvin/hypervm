@@ -1,50 +1,61 @@
-#define PY_SSIZE_T_CLEAN
-#include <Python.h>
 #include "vmutils.h"
+#include <spawn.h>
+#include <sys/wait.h>
 
-static const char USAGE[] =
-   "Usage: hypc_python python_file [[subcommand [[--arg] ...] ...]\n";
+extern char **environ;
 
-int run_python(const char* python_file, int argc, char **argv)
+int run_python(const char* python_code, const char* python_libs)
 {
-   // fail fast if no program
-   FILE *fp = fopen(python_file, "r");
-   if (!fp)
-      ERR(python_file);
+  // temporary file for copy of actual program to run
+   char python_tmp[] = { "/tmp/hypc-python-XXXXXXXX" };
+   int fdtmp = mkstemp(python_tmp);
+   if (fdtmp < 0) {
+      ERR("mkstemp");
+   }
+   unlink(python_tmp);
 
-   // optionally run sub-commands, like pylint, before running program
-   if (argc) {
-      int n = malloc((1 + argc)*(32 + FILENAME_MAX));
-      char* command = malloc(n);
-      while (argc--) {
-         if ((n -= (1 + strln(argv))) < 0)                  ERR("command len");
-         if ((command = strcat(command, " ")) == NULL)      ERR("strcat");
-         if ((command = strcat(command, *argv++)) == NULL)  ERR("strcat");
-      }
-      if ((n -= 1 + (strln(python_file))) < 0)              ERR("command len");
-      if ((command = strcat(command, " ")) == NULL)         ERR("strcat");
-      if ((command = strcat(command, python_file)) == NULL) ERR("strcat");
-      if (system(command))
-         ERR(command);
-      free(command);
+   // open the python code then unlink so it will be gone when process exits
+   int fdcod = 0;
+   if (python_libs) {
+      fdcod = open(python_code, O_RDONLY);
+      unlink(python_code);
+      if (!fdcod)
+         ERR("fopen");
    }
 
-   // crank up python and run the python_file
-   Py_Initialize();
-   int err = PyRun_SimpleFile(fp, python_file);
-   fclose(fp);
-   if (err)
-      ERR("PyRun_SimpleFile");
+   // prepend optional python libraries to temporary file
+   FILE *fplib = 0;
+   if (python_libs) {
+      fplib = fopen(python_libs, "r");
+      if (!fplib)
+         ERR("fopen");
+      if (copy_file(fileno(fplib), fdtmp, -1) == -1)
+         ERR("copy_file");
+   }
 
-   Py_Finalize();
+   // append python code to temporary file
+   if (copy_file(fdcod, fdtmp, -1) == -1)
+      ERR("copy_file");
+
+   // crank up python and run the temporary python file
+   char *argv_python_tmp[] = {python_tmp, NULL};
+   int pid;
+   int err = posix_spawn(&pid, "python3", NULL, NULL, argv_python_tmp, environ);
+   if (err)
+      ERR("posix_spawn");
+
+   // wait on child, if any, then close temp files
+   int status;
+   if (waitpid(pid, &status, 0) == -1)
+      ERR("waitpid");
+   close(fdtmp);
+   close(fdcod);
+   fclose(fplib);
    return EXIT_SUCCESS;
 }
 
-int main(int argc, char **argv)
-{
-   if (2 <= argc)
-      return run_python(argv[1], argc - 2, &argv[2]);
-   fprintf(stderr, USAGE);
-   return(EXIT_FAILURE);
+int main(int argc, char **argv) {
+   if (argc < 2)
+      ERR("run_python <python_code> [<python_libs]");
+   return run_python(argv[1],argv[2]);
 }
-
