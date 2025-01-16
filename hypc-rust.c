@@ -1,7 +1,5 @@
 #include "vmutils.h"
 #include <spawn.h>
-#include <stdio.h>
-#include <stdlib.h>
 #include <sys/wait.h>
 
 extern char **environ;

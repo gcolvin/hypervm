@@ -23,7 +23,7 @@
 //   suport only fields we need, in order
 //   be a bit more lenient on case than rfc
 //   be a bit stricter on names than posix
-#define REGEX_POST "POST ([./0-9a-zA-Z_-]+) HTTP.+"
+#define REGEX_POST "POST ([./_0-9a-zA-Z-]+) HTTP.+"
 #define REGEX_TYPE "Content-Type: application/x-([0-9a-zA-Z_-]+)"
 #define REGEX_LEN  "Content-Length: ([0-9]+)"
 
@@ -47,12 +47,13 @@ static int match_line(char line[MAX_LINE], char match[MAX_LINE], const char rege
    regfree(&messagex);
    if (miss)
       return 0;
+
    // copy first matched substring into zeroed output field
    int off = matches[1].rm_so;
    int n = matches[1].rm_eo - off;
    bzero(match, MAX_LINE);
    memcpy(match, line + off, n);
-   return 1;
+   return off;
 }
 
 // parse fields from header
