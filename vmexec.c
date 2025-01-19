@@ -131,9 +131,6 @@ static void vm_exec(int argc, char** argv)
    // keep your hands to yourself
    umask(S_IRWXU);
 
-   // post message containing vm code to temporary file for exec bY VM
-   post_message();
-
    // become VM process to exec code
    OK("vmexec execve");
    execv(fields.vm, args);

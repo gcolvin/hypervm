@@ -1,4 +1,4 @@
-CFLAGS = -Wall -Wextra -std=c99 -pedantic
+CFLAGS = -Wall -Wextra -std=c99 -pedantic -I/usr/include/python3.11/
 OS := $(shell uname)
 
 ifeq ($(OS), Darwin)
@@ -58,10 +58,10 @@ vmclient.o: vmclient.c vmutils.h
 
 hypc-python: hypc-python.o vmutils.o
 ifeq ($(OS), Linux)
-	cc hypc-python.o -o hypc-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
+	cc hypc-python.o vmutils.o -o hypc-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
 endif
 ifeq ($(OS), Darwin)
-	cc $(CFLAGS) hypc-python.o -o hypc-python -L/Library/Frameworks/Python.framework/Versions/3.11/lib -lpython3.11 -ldl
+	cc $(CFLAGS) hypc-python.o vmutils.o -o hypc-python -L/Library/Frameworks/Python.framework/Versions/3.11/lib -lpython3.11 -ldl
 endif
 
 hypc-python.o: hypc-python.c vmutils.h
