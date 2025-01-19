@@ -7,6 +7,7 @@
 //   [content-type: application/x-<vm>]
 //   [content-length: <n code bytes>]
 //
+//
 //   <source code bytes>
 //
 // Response:
@@ -19,123 +20,125 @@
 //
 #include "vmutils.h"
 
-// parse header using regex
-//   suport only fields we need, in order
-//   be a bit more lenient on case than rfc
-//   be a bit stricter on names than posix
-#define REGEX_POST "POST ([./_0-9a-zA-Z-]+) HTTP.+"
-#define REGEX_TYPE "Content-Type: application/x-([0-9a-zA-Z_-]+)"
-#define REGEX_LEN  "Content-Length: ([0-9]+)"
+// should be more than enough. if not the post will fail with 400 Bad Request
+#define MAX_LINE (FILENAME_MAX/64*64+64)
 
-// more than enough. if not the post will fail with 400 Bad Request
-#define MAX_LINE (2*FILENAME_MAX)
+// fields are parsed as copies of header content
+static struct {
+   char method[FILENAME_MAX];
+   char path[FILENAME_MAX];
+   char file[FILENAME_MAX];
+   char vm[FILENAME_MAX];
+   char length[FILENAME_MAX];
+} fields;
 
-// fields are parsed as pointers into header lines
-static struct header {
-   char code_path[MAX_LINE];
-   char vm_name[MAX_LINE];
-   char content_length[MAX_LINE];
-} header;
-
-static int match_line(char line[MAX_LINE], char match[MAX_LINE], const char regex[], int cflags)
+// parse out header fields from stdin
+static int parse_header()
 {
-   regex_t messagex;
-   if (regcomp(&messagex, regex, REG_EXTENDED|cflags))
-      return -1;
-   regmatch_t matches[2];
-   int miss = regexec(&messagex, line, 2, matches, 0);
-   regfree(&messagex);
-   if (miss)
-      return 0;
-
-   // copy first matched substring into zeroed output field
-   int off = matches[1].rm_so;
-   int n = matches[1].rm_eo - off;
-   bzero(match, MAX_LINE);
-   memcpy(match, line + off, n);
-   return off;
-}
-
-// parse fields from header
-static int read_header(int fd)
-{
+   errno = 0;
+   int n = 0;
    char line[MAX_LINE];
-
-   // first line must be POST of code path
-   if (read_line(fd, MAX_LINE, line) < 0)
-      return -1;
-   if (match_line(line, header.code_path, REGEX_POST, 0) <= 0)
-      return -1;
-
-   // remaining header lines in order
-   if (read_line(fd, MAX_LINE, line) <= 0)
-      return -1;
-   if (match_line(line, header.vm_name, REGEX_TYPE, REG_ICASE) <= 0)
-      return -1;
-   if (read_line(fd, MAX_LINE, line) <= 0)
-      return -1;
-   if (match_line(line, header.content_length, REGEX_LEN, REG_ICASE) <= 0)
-      return -1;
-
-   // followed by two \n terminated lines
-   if (read_line(fd, MAX_LINE, line) <= 0)
-      return -1;
-   if (line[0] == '\n') {
-      if (read_line(fd, MAX_LINE, line) <= 0)
+   for (int i=0, blanks=0; (n = read_line(STDIN_FILENO,sizeof(line),line)); ++i) {
+      if ((n < 0))
          return -1;
-      if (line[0] == '\n')
-         return 1;
+      if ((n = 1)) {
+         if (++blanks == 2)   // two blank lines end header
+            break;
+         else
+            blanks = 0;
+      }
+      char scan[MAX_LINE];
+      if (i == 0) {
+         if (sscanf(line, "%s %[0-9a-zA-Z/._-] HTTP/1.1", fields.method, fields.file) == 0)
+            return -1;
+         if (strcmp(fields.method, "POST") == 0)
+            continue;
+         if (strcmp(fields.method, "PUT") == 0)
+            continue;
+         if (strcmp(fields.method, "GET") == 0)
+            continue;
+         return -1;
+      } else {
+         if (fields.vm[0] == 0)
+            if (sscanf(line, "%s application/x-%[0-9a-zA-Z/._-]", scan, fields.vm)) {
+               if (strcasecmp(scan,"content-type:") == 0)
+                  continue;
+            }
+         if (fields.length[0] == 0)
+            if (sscanf(line, "%s %[0-9-]", scan, fields.length)) {
+               if (strcasecmp(scan,"content-length:") == 0)
+                  continue;
+            }
+         return -1;
+      }
    }
-   return -1;
+   return 0;
 }
 
-// copy message contents into temporary source code file
-static int copy_code(int fd)
+// copy code in message to fields.file
+int copy_code(bool is_temp)
 {
-   char temp[] = ".XXXXXX";
-   int len = strlen(header.code_path);
-   if (len + sizeof temp >= MAX_LINE)
-      return -1;
-   memcpy(header.code_path + len, temp, sizeof temp);
-   int codefd = mkstemp(header.code_path);
-   if (codefd < 0) {
-      WARN("mkstemp");
-      return -1;
+   // file for source code contained in message
+   int codefd = open(fields.file, O_RDWR|O_CREAT|O_TRUNC, S_IRWXU);
+   if (codefd == -1) {
+      HTTP("500 Internal Server Error");
+      ERR(fields.file);
+      return codefd;
    }
-   if (fchmod(codefd, S_IRWXU)) {
-      WARN("fchmod");
-      return -1;
-   }
-   return copy_file(fd, codefd, atol(header.content_length));
+   // make it go away when program does
+   if (is_temp)
+      unlink(fields.file);
+
+   int err = copy_file(STDIN_FILENO, codefd, atol(fields.length));
+   return err;
 }
 
-// forked by HyperVM to exec() code in specified VM
-int vm_exec()
+// parse header fields into files and paths for exec
+// send appropriate HTTP responses for errors or success
+static void vm_exec(int argc, char** argv)
 {
-   // parse message header and copy code for execution
-   // send appropriate HTTP responses for errors or success
-   if (read_header(STDIN_FILENO) < 0) {
-      printf("HTTP/1.1 400 Bad Request\r\n\r\n");
-      ERR("read_header");
+   if (parse_header() == -1) {
+      HTTP("400 Bad Request");
+      ERR("parse_header");
    }
-   if (copy_code(STDIN_FILENO) < 0) {
-      printf("HTTP/1.1 404 Not Found: %s\r\n\r\n", strerror(errno));
-      ERR("copy_code");
+   if (strcmp(fields.method, "POST") == 0) {
+      copy_code(true);
    }
-   printf("HTTP/1.1 202 Accepted\r\n\r\n");
+   if (strcmp(fields.method, "PUT") == 0) {
+      copy_code(false);
+   } else if (strcmp(fields.method, "GET") == 0) {
+      // for GET the code is already there
+   } else {
+      // we don't support anything ekse
+      HTTP("400 Bad Request");
+      ERR("parse_header");
+   }
+
+   // shift args to make room for vm path and code file
+   char** args = calloc(argc + 1, sizeof(char*));
+   for (int i=1, j=2; i < argc; ++i, ++j) {
+      argv[j] = argv[i];
+   }
+   args[0] = fields.vm;
+   args[1] = fields.file;
 
    // keep your hands to yourself
    umask(S_IRWXU);
 
    // become VM process to exec code
-   execl(header.vm_name, header.vm_name, header.code_path, NULL);
+   OK("vmexec execve");
+   execv(fields.vm, args);
 
-   // successful exec does not returm
-   printf("HTTP/1.1 500 Internal Server Error: %s\r\n\r\n", strerror(errno));
-   ERR("execl");
+   // successful exec does not return
+   HTTP("500 Internal Server Error");
+   ERR(fields.vm);
 }
 
-int main()
+int main(int argc, char** argv)
 {
-   return vm_exec();
+    if (argc < 2) {
+       HTTP("400 Bad Request");
+       ERR("vmexec arg<3");
+    }
+    vm_exec(argc, argv);
 }
