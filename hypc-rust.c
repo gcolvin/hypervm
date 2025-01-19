@@ -55,7 +55,7 @@ int main(int argc, char **argv) {
    return run_rust(argv[1]);
 }
 /*
-Confession.  Copilot ported most of this from hypc_python to start with.
+Confession.  Copilot ported much of this from hypc_python to start with.
 
 Then I changed up the naming and error handling conventions. Then I had to
 deal with overlooked error conditions and leaked resources.  It was especially
