@@ -5,6 +5,10 @@
 // return 0 on success or EOF, negative on failure
 int copy_file(int infd, int outfd, long max)
 {
+   if (lseek(infd, 0, SEEK_SET) == -1)
+      WARN("lseek");
+   if (lseek(outfd, 0, SEEK_SET) == -1)
+      WARN("lseek");
    char buffer[BUF_SIZ];
    memset(buffer, 0, BUF_SIZ);
    if (max == 0) max = -1;
