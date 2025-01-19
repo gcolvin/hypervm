@@ -13,6 +13,11 @@ int copy_file(int infd, int outfd, long max)
    char buffer[BUF_SIZ];
    bzero(buffer, BUF_SIZ);
 
+   if (lseek(infd, 0, SEEK_SET) == -1)
+      WARN("lseek");
+   if (lseek(outfd, 0, SEEK_SET) == -1)
+      WARN("lseek");
+
    unsigned long ncopy = 0, maxcopy = max; // assume -1 converts to maximum positive
    int nread = 0, nwrit = 0;
    for (; ncopy < maxcopy; ncopy += nwrit) {
