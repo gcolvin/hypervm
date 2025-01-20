@@ -30,8 +30,8 @@ int copy_file(int infd, int outfd, long max)
       }
       if (nread == 0)
          break;
-      for (nwrit=0; nwrit < nread;) {
-         nwrit = write(outfd, buffer + nwrit, nread -= nwrit);
+      for (nwrit=0; nwrit < nread; nread -= nwrit) {
+         nwrit = write(outfd, buffer + nwrit, nread);
          if (nwrit < 0) {
             if (errno == EINTR) { // interrupted by signal, try again
                nwrit = 0;
@@ -41,6 +41,7 @@ int copy_file(int infd, int outfd, long max)
             WARN("write");
             return -1;
          }
+         ncopy += nwrit;
       }
    }
    memset(buffer, 0, BUF_SIZ);

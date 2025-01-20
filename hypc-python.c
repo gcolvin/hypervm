@@ -4,19 +4,23 @@
 
 extern char **environ;
 
+void run_child(char *argv[])
+{
+   int pid;
+   int err = posix_spawnp(&pid, argv[0], NULL, NULL, argv, NULL);
+   if (err)
+      ERR("posix_spawnp");
+
+   int status;
+   if (waitpid(pid, &status, 0) == -1)
+      ERR("waitpid");
+}
+
 int run_python(const char* python_code, const char* python_libs)
 {
-   // open the python code to run
-   int codfd = 0;
-   if (python_code) {
-      codfd = open(python_code, O_RDONLY);
-      if (!codfd)
-         ERR("fopen");
-   }
-
    // create temporary file for copy of actual program to run
-   char python_exe[] = { "/tmp/hypc-python-XXXXXX" };
-   int exefd = mkstemp(python_exe);
+   char python_tmp[] = { "/tmp/hypc-python-XXXXXX" };
+   int exefd = mkstemp(python_tmp);
    if (exefd < 0) {
       ERR("mkstemp");
    }
@@ -32,24 +36,27 @@ int run_python(const char* python_code, const char* python_libs)
       close(libfd);
    }
 
-   // append python code to temporary file
-   if (copy_file(codfd, exefd, -1) == -1)
-      ERR("copy_file");
-   close(codfd);
+   // append optional python code to temporary file
+   int codfd = 0;
+   if (python_code) {
+      codfd = open(python_code, O_RDONLY);
+      if (!codfd)
+         ERR("fopen");
+      if (copy_file(codfd, exefd, -1) == -1)
+         ERR("copy_file");
+      close(codfd);
+   }
 
-   // crank up python and run the temporary python file
-   char *argv_python_exe[] = {"python3", python_exe, NULL};
-   int pid;
-   int err = posix_spawnp(&pid, "python3", NULL, NULL, argv_python_exe, NULL);
-   if (err)
-      ERR("posix_spawn");
+   // use pylint to check code first
+   char *argv_pylint[] = {"pylint", python_tmp, NULL};
+   run_child(argv_pylint);
 
-   // wait on child, if any and be rid of temporary file
-   int status;
-   if (waitpid(pid, &status, 0) == -1)
-      ERR("waitpid");
+   // use python to run the (possibly empty) temporary python file
+   char *argv_python[] = {"python3", python_tmp, NULL};
+   run_child(argv_python);
+
    close(exefd);
-   unlink(python_exe);
+   unlink(python_tmp);
    return EXIT_SUCCESS;
 }
 

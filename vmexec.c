@@ -101,15 +101,20 @@ static void vm_exec(int argc, char** argv)
       HTTP("400 Bad Request");
       ERR("parse_header");
    }
-   if (strcmp(fields.method, "POST") == 0) {
-      copy_code(true);
-   }
+
    if (strcmp(fields.method, "PUT") == 0) {
+      // copy code file, but don't run it until GET
       copy_code(false);
-   } else if (strcmp(fields.method, "GET") == 0) {
-      // for GET the code is already there
+      return;
+   }
+   if (strcmp(fields.method, "GET") == 0) {
+      // code file is already there
+      // so run now
+   } else if (strcmp(fields.method, "POST") == 0) {
+      // copy code file to run
+      copy_code(true);
    } else {
-      // we don't support anything ekse
+      // we don't support anything else
       HTTP("400 Bad Request");
       ERR("parse_header");
    }
