@@ -1,9 +1,12 @@
 //
-// Executes the <source code> in an HTTP POST message with the given <vm>.
+// Executes the <source code> in an HTTP message with the given <vm>.
+//    POST runs the code
+//    PUT runs the code and stores it at <code-path>
+//    GET runs the code stored at <code-path>
 //
 // Request syntax:
 //
-//   POST <code-path> HTTP/1.1
+//   <POST|PUT|GET> <code-path> HTTP/1.1
 //   [content-type: application/x-<vm>]
 //   [content-length: <n code bytes>]
 //
@@ -33,7 +36,7 @@ static struct {
 } fields;
 
 // parse out header fields from stdin
-static int parse_header()
+static int parse_header)
 {
    errno = 0;
    int n = 0;
@@ -76,18 +79,21 @@ static int parse_header()
 }
 
 // copy code in message to fields.file
-int copy_code(bool is_temp)
+int copy_code(bool get, bool post)
 {
    // file for source code contained in message
-   int codefd = open(fields.file, O_RDWR|O_CREAT|O_TRUNC, S_IRWXU);
+   int flags = O_RDWR;
+   if (!get) flags |= O_CREAT|O_TRUNC
+   int codefd = open(fields.file, flags, S_IRWXU);
    if (codefd == -1) {
       HTTP("500 Internal Server Error");
       ERR(fields.file);
       return codefd;
    }
-   // make it go away when program does
-   if (is_temp)
+   if (post) {
+      // make it go away when program does
       unlink(fields.file);
+   }
 
    int err = copy_file(STDIN_FILENO, codefd, atol(fields.length));
    return err;
@@ -102,17 +108,15 @@ static void vm_exec(int argc, char** argv)
       ERR("parse_header");
    }
 
-   if (strcmp(fields.method, "PUT") == 0) {
-      // copy code file, but don't run it until GET
-      copy_code(false);
-      return;
-   }
-   if (strcmp(fields.method, "GET") == 0) {
-      // code file is already there
-      // so run now
-   } else if (strcmp(fields.method, "POST") == 0) {
-      // copy code file to run
-      copy_code(true);
+   if (strcmp(fields.method, "POST") == 0) {
+      // copy code file to run, make temporary
+      copy_code(false, true);
+   } else if (strcmp(fields.method, "PUT") == 0) {
+      // copy code file to run, retain file
+      copy_code(false, false);
+   } else if (strcmp(fields.method, "GET") == 0) {
+      // code file should already be there to get
+      copy_code(true, false);
    } else {
       // we don't support anything else
       HTTP("400 Bad Request");
