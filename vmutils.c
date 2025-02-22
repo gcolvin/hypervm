@@ -14,7 +14,6 @@ OK("copy_file");
    for (; ncopy < maxcopy; ncopy += nwrit) {
       for (;;) {
          nread = read(infd, buffer, BUF_SIZ);
-fprintf(stderr,"%d=read(%d,%s,%d)\n",nread,infd,buffer,BUF_SIZ);
          if (nread < 0) {
             if (errno == EINTR) { // interrupted by signal, try again
                nread = 0;
@@ -30,7 +29,6 @@ fprintf(stderr,"%d=read(%d,%s,%d)\n",nread,infd,buffer,BUF_SIZ);
          break;
       for (nwrit=0; nwrit < nread; nread -= nwrit) {
          nwrit = write(outfd, buffer + nwrit, nread);
-fprintf(stderr,"%d=write(%d,%s,%d)\n",nwrit,infd,buffer,BUF_SIZ);
          if (nwrit < 0) {
             if (errno == EINTR) { // interrupted by signal, try again
                nwrit = 0;

@@ -20,7 +20,6 @@ static int vmconnect_local(const char* pathname)
    int sockfd;
    if ((sockfd = socket(AF_LOCAL, SOCK_STREAM, 0)) == -1)
       ERR("socket local");
-fprintf(stderr, "%d: sockfd=%d\n", getpid(), sockfd);
 
    struct sockaddr_un connect_addr;
    memset(&connect_addr, 0, sizeof(connect_addr));
@@ -102,9 +101,6 @@ int vm_client(const char* address, int port, const char* code)
    int recvfd = dup(sockfd);
    if (close(sockfd) == -1)
       ERR("sockfd close");
-fprintf(stderr, "%d: sockfd=%d\n", getpid(), sockfd);
-fprintf(stderr, "%d: sendfd=%d\n", getpid(), sendfd);
-fprintf(stderr, "%d: recvfd=%d\n", getpid(), recvfd);
 
    // zombie apocalypse prevention
    if (signal(SIGCHLD, SIG_IGN) == SIG_ERR)
@@ -122,7 +118,6 @@ fprintf(stderr, "%d: recvfd=%d\n", getpid(), recvfd);
          ERR("recvfd close");
 
       // send message
-fprintf(stderr, "%d: sendfd=%d\n", getpid(), sendfd);
      send_message(sendfd, code);
 
       // stream stdin to connected VM
@@ -139,7 +134,6 @@ fprintf(stderr, "%d: sendfd=%d\n", getpid(), sendfd);
          ERR("sendfd close");
 
       // read response line
-fprintf(stderr, "%d: recvfd=%d\n", getpid(), recvfd);
       if (receive_response(recvfd) == EXIT_FAILURE)
          ERR("receive_response");
 

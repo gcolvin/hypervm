@@ -44,7 +44,6 @@ static int parse_header()
    char line[MAX_LINE];
    for (int i=0, blanks=0;; ++i) {
       n = read_line(STDIN_FILENO,sizeof(line),line);
-fprintf(stderr,"%d:%s\n",n,line);
       if (n < 0)
          return -1;           // error or EOF before end of header
       if (n == 0) {
