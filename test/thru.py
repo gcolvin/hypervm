@@ -1,5 +1,5 @@
 POST thru.py HTTP/1.1
-content-type: application/x-hypc-python
+content-type: application/x-hyper-python
 
 
 while True:

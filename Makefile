@@ -20,13 +20,13 @@ endif
 .PHONY: all
 
 ifeq ($(SGX),1)
-all: hypervm vmexec vmclient hypc-python hypervm.manifest.sgx hypervm.sig
+all: hypervm vmexec vmclient hyper-python hypervm.manifest.sgx hypervm.sig
 CFLAGS += -DGRAMINE=gramine-sgx
 else ifeq ($(SGX),0)
-all: hypervm vmexec vmclient hypc-python hypervm.manifest
+all: hypervm vmexec vmclient hyper-python hypervm.manifest
 CFLAGS += -DGRAMINE=gramine-direct
 else
-all: hypervm vmexec vmclient hypc-python
+all: hypervm vmexec vmclient hyper-python
 endif
 
 hypervm: hypervm.o vmutils.o
@@ -56,20 +56,20 @@ endif
 vmclient.o: vmclient.c vmutils.h
 	cc $(CFLAGS) -c vmclient.c -o vmclient.o
 
-hypc-python: hypc-python.o vmutils.o
+hyper-python: hyper-python.o vmutils.o
 ifeq ($(OS), Linux)
-	cc hypc-python.o vmutils.o -o hypc-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
+	cc hyper-python.o vmutils.o -o hyper-python -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -lcrypt -ldl  -lm -lm
 endif
 ifeq ($(OS), Darwin)
-	cc $(CFLAGS) hypc-python.o vmutils.o -o hypc-python -L/Library/Frameworks/Python.framework/Versions/3.11/lib -lpython3.11 -ldl
+	cc $(CFLAGS) hyper-python.o vmutils.o -o hyper-python -L/Library/Frameworks/Python.framework/Versions/3.11/lib -lpython3.11 -ldl
 endif
 
-hypc-python.o: hypc-python.c vmutils.h
+hyper-python.o: hyper-python.c vmutils.h
 ifeq ($(OS), Linux)
-	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypc-python.c -o hypc-python.o
+	cc $(CFLAGS) -I/usr/include/python3.10 -I/usr/include/python3.10  -Wno-unused-result -Wsign-compare -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hyper-python.c -o hyper-python.o
 endif
 ifeq ($(OS), Darwin)
-	cc $(CFLAGS) -I/Library/Frameworks/Python.framework/Versions/3.11/include/python3.11 -Wno-unused-result -Wsign-compare -Wunreachable-code -fno-common -dynamic -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hypc-python.c -o hypc-python.o
+	cc $(CFLAGS) -I/Library/Frameworks/Python.framework/Versions/3.11/include/python3.11 -Wno-unused-result -Wsign-compare -Wunreachable-code -fno-common -dynamic -g -fstack-protector-strong -Wformat -Werror=format-security -fwrapv -Wall -c hyper-python.c -o hyper-python.o
 endif
 
 hypervm.manifest: hypervm.manifest.template
@@ -113,7 +113,7 @@ check: all
 
 .PHONY: clean
 clean:
-	$(RM) *.token *.sig *.manifest.sgx *.manifest *.o vmexec vmclient hypervm hypc-python OUTPUT
+	$(RM) *.token *.sig *.manifest.sgx *.manifest *.o vmexec vmclient hypervm hyper-python OUTPUT
 
 .PHONY: distclean
 distclean: clean

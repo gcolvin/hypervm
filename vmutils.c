@@ -5,10 +5,7 @@
 // return 0 on success or EOF, negative on failure
 int copy_file(int infd, int outfd, long max)
 {
-   if (lseek(infd, 0, SEEK_SET) == -1)
-      WARN("lseek");
-   if (lseek(outfd, 0, SEEK_SET) == -1)
-      WARN("lseek");
+OK("copy_file");
    char buffer[BUF_SIZ];
    memset(buffer, 0, BUF_SIZ);
    if (max == 0) max = -1;
@@ -17,6 +14,7 @@ int copy_file(int infd, int outfd, long max)
    for (; ncopy < maxcopy; ncopy += nwrit) {
       for (;;) {
          nread = read(infd, buffer, BUF_SIZ);
+fprintf(stderr,"%d=read(%d,%s,%d)\n",nread,infd,buffer,BUF_SIZ);
          if (nread < 0) {
             if (errno == EINTR) { // interrupted by signal, try again
                nread = 0;
@@ -32,6 +30,7 @@ int copy_file(int infd, int outfd, long max)
          break;
       for (nwrit=0; nwrit < nread; nread -= nwrit) {
          nwrit = write(outfd, buffer + nwrit, nread);
+fprintf(stderr,"%d=write(%d,%s,%d)\n",nwrit,infd,buffer,BUF_SIZ);
          if (nwrit < 0) {
             if (errno == EINTR) { // interrupted by signal, try again
                nwrit = 0;
@@ -49,15 +48,14 @@ int copy_file(int infd, int outfd, long max)
 }
 
 // read all and only line from file into buffer, very carefully:
-//    input line is \r\n, \n, \0 or EOF terminated,
-//    must read one byte at a time:
-//        so tail after terminator remains available
+//    input line is \r\n, \n, \0 or EOF terminated
+//    must read one byte at a time so tail after terminator remains available
 // on success:
 //    buffer is zero filled after line to end of buffer
 //    return line length (including first, terminating zero)
-// on failure:
+// on failure or EOF:
 //    buffer is zero filled
-//    return negative read error
+//    return -1
 // who knew it could be so difficult?
 static int read_char(int fd)
 {
@@ -67,7 +65,7 @@ static int read_char(int fd)
       if (n < 0) {
          if (errno == EINTR)     // interrupted by signal, try again
             continue;
-         return n;
+         return 0;
       }
       if (n == 0)                // EOF
          return 0;
@@ -80,17 +78,12 @@ int read_line(int fd, int max, char buffer[max]) {
    for (;; ++i) {
       if (i == max) {            // buffer overflow
          memset(buffer, 0, max);
+         ERR("buffer overflow");
          return -1;
       }
       c = read_char(fd);
-      if (c < 0) {
-         memset(buffer, 0, max);
-         WARN("read");
-         return c;
-      }
-      buffer[i] = c;
-      if (c == 0)                // EOF
-         break;
+      if (c == 0)                // EOF or error
+         return -1;
       if (c == '\n') {           // EOL
          buffer[i] = 0;
          if (i > 0)
@@ -98,7 +91,8 @@ int read_line(int fd, int max, char buffer[max]) {
                buffer[--i] = 0;
          break;
       }
-   }
+      buffer[i] = c;
+  }
    return i;
 }
 
@@ -111,7 +105,7 @@ int main() {
 int main() {
    char buffer[BUF_SIZ];
    int n;
-   while (n = read_line(STDIN_FILENO, BUF_SIZ, buffer) > 0) {
+   while ((n = read_line(STDIN_FILENO, BUF_SIZ, buffer)) >= 0) {
       write(STDOUT_FILENO, buffer, n);
       write(STDOUT_FILENO, "\n", 1);
    }

@@ -1,5 +1,5 @@
 //
-// Executes the <source code> in an HTTP message with the given <vm>.
+// Executes the <source code> in an HTTP message on stdin with the given <vm>.
 //    POST runs the code
 //    PUT runs the code and stores it at <code-path>
 //    GET runs the code stored at <code-path>
@@ -13,11 +13,11 @@
 //
 //   <source code bytes>
 //
-// Response:
+// Responses:
 //
 //    HTTP/1.1 202 Accepted
 //
-// or an error message.
+//    or an error message.
 //
 // HTTP messages required by the HyperVM are handled here.
 //
@@ -33,42 +33,48 @@ static struct {
    char file[FILENAME_MAX];
    char vm[FILENAME_MAX];
    char length[FILENAME_MAX];
-} fields;
+} Fields;
 
 // parse out header fields from stdin
-static int parse_header)
+static int parse_header()
 {
+   OK("parse_header");
    errno = 0;
    int n = 0;
    char line[MAX_LINE];
-   for (int i=0, blanks=0; (n = read_line(STDIN_FILENO,sizeof(line),line)); ++i) {
-      if ((n < 0))
-         return -1;
-      if ((n = 1)) {
-         if (++blanks == 2)   // two blank lines end header
+   for (int i=0, blanks=0;; ++i) {
+      n = read_line(STDIN_FILENO,sizeof(line),line);
+fprintf(stderr,"%d:%s\n",n,line);
+      if (n < 0)
+         return -1;           // error or EOF before end of header
+      if (n == 0) {
+         ++blanks;
+         if (blanks == 1)     // firs tblank line
+            continue;
+         else                 // second blank line ends header
             break;
-         else
-            blanks = 0;
+      } else {
+         blanks = 0;
       }
       char scan[MAX_LINE];
       if (i == 0) {
-         if (sscanf(line, "%s %[0-9a-zA-Z/._-] HTTP/1.1", fields.method, fields.file) == 0)
+         if (sscanf(line, "%s %[0-9a-zA-Z/._-] HTTP/1.1", Fields.method, Fields.file) == 0)
             return -1;
-         if (strcmp(fields.method, "POST") == 0)
+         if (strcmp(Fields.method, "POST") == 0)
             continue;
-         if (strcmp(fields.method, "PUT") == 0)
+         if (strcmp(Fields.method, "PUT") == 0)
             continue;
-         if (strcmp(fields.method, "GET") == 0)
+         if (strcmp(Fields.method, "GET") == 0)
             continue;
          return -1;
-      } else {
-         if (fields.vm[0] == 0)
-            if (sscanf(line, "%s application/x-%[0-9a-zA-Z/._-]", scan, fields.vm)) {
+      } else if (i > 0) {
+         if (Fields.vm[0] == 0)
+            if (sscanf(line, "%s application/x-%[0-9a-zA-Z/._-]", scan, Fields.vm)) {
                if (strcasecmp(scan,"content-type:") == 0)
                   continue;
             }
-         if (fields.length[0] == 0)
-            if (sscanf(line, "%s %[0-9-]", scan, fields.length)) {
+         if (Fields.length[0] == 0)
+            if (sscanf(line, "%s %[0-9-]", scan, Fields.length)) {
                if (strcasecmp(scan,"content-length:") == 0)
                   continue;
             }
@@ -78,24 +84,24 @@ static int parse_header)
    return 0;
 }
 
-// copy code in message to fields.file
+// copy code in message to Fields.file
 int copy_code(bool get, bool post)
 {
    // file for source code contained in message
    int flags = O_RDWR;
-   if (!get) flags |= O_CREAT|O_TRUNC
-   int codefd = open(fields.file, flags, S_IRWXU);
+   if (!get) flags |= O_CREAT|O_TRUNC;
+   int codefd = open(Fields.file, flags, S_IRWXU);
    if (codefd == -1) {
       HTTP("500 Internal Server Error");
-      ERR(fields.file);
+      ERR(Fields.file);
       return codefd;
    }
    if (post) {
       // make it go away when program does
-      unlink(fields.file);
+      unlink(Fields.file);
    }
 
-   int err = copy_file(STDIN_FILENO, codefd, atol(fields.length));
+   int err = copy_file(STDIN_FILENO, codefd, atol(Fields.length));
    return err;
 }
 
@@ -103,18 +109,19 @@ int copy_code(bool get, bool post)
 // send appropriate HTTP responses for errors or success
 static void vm_exec(int argc, char** argv)
 {
+   OK("vm_exec");
    if (parse_header() == -1) {
       HTTP("400 Bad Request");
       ERR("parse_header");
    }
 
-   if (strcmp(fields.method, "POST") == 0) {
+   if (strcmp(Fields.method, "POST") == 0) {
       // copy code file to run, make temporary
       copy_code(false, true);
-   } else if (strcmp(fields.method, "PUT") == 0) {
+   } else if (strcmp(Fields.method, "PUT") == 0) {
       // copy code file to run, retain file
       copy_code(false, false);
-   } else if (strcmp(fields.method, "GET") == 0) {
+   } else if (strcmp(Fields.method, "GET") == 0) {
       // code file should already be there to get
       copy_code(true, false);
    } else {
@@ -128,26 +135,29 @@ static void vm_exec(int argc, char** argv)
    for (int i=1, j=2; i < argc; ++i, ++j) {
       argv[j] = argv[i];
    }
-   args[0] = fields.vm;
-   args[1] = fields.file;
+   args[0] = Fields.vm;
+   args[1] = Fields.file;
 
    // keep your hands to yourself
    umask(S_IRWXU);
 
    // become VM process to exec code
-   OK("vmexec execve");
-   execv(fields.vm, args);
+   OK("vm_exec execve");
+OK(Fields.vm);
+OK(args[0]);
+OK(args[1]);
+   execv(Fields.vm, args);
 
    // successful exec does not return
    HTTP("500 Internal Server Error");
-   ERR(fields.vm);
+   ERR(Fields.vm);
 }
 
 int main(int argc, char** argv)
 {
-    if (argc < 2) {
-       HTTP("400 Bad Request");
-       ERR("vmexec arg<3");
-    }
+//    if (argc < 2) {
+//       HTTP("400 Bad Request");
+//       ERR("vmexec arg<3");
+//    }
     vm_exec(argc, argv);
 }
