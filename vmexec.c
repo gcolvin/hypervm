@@ -48,7 +48,7 @@ static int parse_header()
          return -1;           // error or EOF before end of header
       if (n == 0) {
          ++blanks;
-         if (blanks == 1)     // firs tblank line
+         if (blanks == 1)     // first blank line
             continue;
          else                 // second blank line ends header
             break;
@@ -142,9 +142,6 @@ static void vm_exec(int argc, char** argv)
 
    // become VM process to exec code
    OK("vm_exec execve");
-OK(Fields.vm);
-OK(args[0]);
-OK(args[1]);
    execv(Fields.vm, args);
 
    // successful exec does not return

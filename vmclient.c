@@ -27,7 +27,6 @@ static int vmconnect_local(const char* pathname)
    strncpy(connect_addr.sun_path,
            pathname,
            sizeof(connect_addr.sun_path) - 1);
-OK(connect_addr.sun_path);
    if (connect(sockfd,
                (const struct sockaddr*)&connect_addr,
                sizeof(connect_addr)) == -1)
@@ -61,7 +60,7 @@ static int vmconnect_inet(const char* address, int port)
 
 static void send_message(int sendfd, const char* code)
 {
-   // be sure we can access code file
+   OK("send_message");
    struct stat stats;
    int codefd = open(code, O_RDONLY);
    if (codefd == -1)
@@ -77,6 +76,7 @@ static void send_message(int sendfd, const char* code)
 static int receive_response(int recvfd)
 {
    // wait for response line
+   OK("receive_response");
    char response[BUF_SIZ];
    if (read_line(recvfd, BUF_SIZ, response) <= 0) {
       ERR("read_line");
@@ -117,8 +117,8 @@ int vm_client(const char* address, int port, const char* code)
       if (close(recvfd) == -1)
          ERR("recvfd close");
 
-      // send message
-     send_message(sendfd, code);
+      // send message to hypervm
+      send_message(sendfd, code);
 
       // stream stdin to connected VM
       if (copy_file(STDIN_FILENO, sendfd, -1) < 0)
@@ -133,7 +133,7 @@ int vm_client(const char* address, int port, const char* code)
       if (close(sendfd) == -1)
          ERR("sendfd close");
 
-      // read response line
+      // read response line from hypervm
       if (receive_response(recvfd) == EXIT_FAILURE)
          ERR("receive_response");
 

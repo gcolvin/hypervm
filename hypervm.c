@@ -115,15 +115,17 @@ void hyper_vm(const char* address, int port, const char* executable, char** args
          if (close(sockfd) == -1)
             ERR("close sockfd");
 
+         OK("hypervm execv");
+         HTTP("202 Accepted");
+
          // connected socket becomes stdio for executable
          if (dup2(connfd, STDIN_FILENO) == -1)
             ERR("dup2 stdin");
          if (dup2(connfd, STDOUT_FILENO) == -1)
             ERR("dup2 stdout");
 
-         // child process becomes the process executing the executable file
+         // becomes the process running the executable file
          // optionally running in gramine/sgx or other enclave
-         OK("hypervm execv");
          execv(executable, args);
 
          // successful exec cannot return

@@ -40,7 +40,8 @@
                            msg, regex, err, errbuf, __FILE__, __LINE__), \
                    exit(EXIT_FAILURE))
 
-#define HTTP(msg) (fprintf(stdout, "HTTP/1.1 %s %s:%d\n", msg, __FILE__, __LINE__))
+#define HTTP(msg) (fprintf(stdout, "HTTP/1.1 %s\n", msg))
+#define ERRHTTP(msg) (fprintf(stdout, "HTTP/1.1 %s %s:%d\n", msg, __FILE__, __LINE__))
 
 // safe I/O
 int copy_file(int infd, int outfd, long max);
@@ -51,5 +52,7 @@ int read_line(int fd, int siz, char buf[siz]);
 #else
    #define BUF_SIZ 512
 #endif
+
+int tmp_file(const char* path, char tmp_name[FILENAME_MAX]);
 
 #endif // VMUTILS_H

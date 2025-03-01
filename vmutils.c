@@ -1,17 +1,16 @@
 #include "vmutils.h"
 
-// copy max bytes of input to output, or tail if max is -1
+// copy max bytes from infd to end of outfd, or LONG_MAX if max is -1
 // zero fill buffer on return
 // return 0 on success or EOF, negative on failure
 int copy_file(int infd, int outfd, long max)
 {
-OK("copy_file");
    char buffer[BUF_SIZ];
    memset(buffer, 0, BUF_SIZ);
-   if (max == 0) max = -1;
-   unsigned long ncopy = 0, maxcopy = max; // assume -1 converts to maximum positive
+   if (max == -1) max = LONG_MAX;
+   long ncopy = 0;
    int nread = 0, nwrit = 0;
-   for (; ncopy < maxcopy; ncopy += nwrit) {
+   for (; ncopy < max; ncopy += nwrit) {
       for (;;) {
          nread = read(infd, buffer, BUF_SIZ);
          if (nread < 0) {
@@ -70,7 +69,8 @@ static int read_char(int fd)
       return c;
    }
 }
-int read_line(int fd, int max, char buffer[max]) {
+int read_line(int fd, int max, char buffer[max])
+{
    int i = 0, c = 0;
    memset(buffer, 0, max);
    for (;; ++i) {
@@ -92,6 +92,21 @@ int read_line(int fd, int max, char buffer[max]) {
       buffer[i] = c;
   }
    return i;
+}
+
+int tmp_file(const char* path, char tmp_name[FILENAME_MAX])
+{
+   srandomdev();
+   int fd;
+   for (int races = 8; races; races--) {           // "impossible"
+      sprintf(tmp_name, "%s%ld", path, random());
+      fd = open(tmp_name, O_CREAT, 0600);
+      if (fd >= 0)
+         break;
+   }
+   if (fd < 0)
+      ERR(tmp_name);
+   return fd;
 }
 
 #if 0
