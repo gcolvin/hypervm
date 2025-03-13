@@ -43,7 +43,8 @@ static int parse_header()
    int n = 0;
    char line[MAX_LINE];
    for (int i=0, blanks=0;; ++i) {
-      n = read_line(STDIN_FILENO,sizeof(line),line);
+      n = read_line(STDIN_FILENO, MAX_LINE, line);
+      OK(line);
       if (n < 0)
          return -1;           // error or EOF before end of header
       if (n == 0) {
@@ -83,50 +84,42 @@ static int parse_header()
    return 0;
 }
 
-// copy code in message to Fields.file
-int copy_code(bool get, bool post)
-{
-   // file for source code contained in message
-   int flags = O_RDWR;
-   if (!get) flags |= O_CREAT|O_TRUNC;
-   int codefd = open(Fields.file, flags, S_IRWXU);
-   if (codefd == -1) {
-      HTTP("500 Internal Server Error");
-      ERR(Fields.file);
-      return codefd;
-   }
-   if (post) {
-      // make it go away when program does
-      unlink(Fields.file);
-   }
-
-   int err = copy_file(STDIN_FILENO, codefd, atol(Fields.length));
-   return err;
-}
-
 // parse header fields into files and paths for exec
 // send appropriate HTTP responses for errors or success
 static void vm_exec(int argc, char** argv)
 {
    OK("vm_exec");
+
    if (parse_header() == -1) {
       HTTP("400 Bad Request");
       ERR("parse_header");
    }
 
+   int codefd = 0;
    if (strcmp(Fields.method, "POST") == 0) {
-      // copy code file to run, make temporary
-      copy_code(false, true);
+      // copy code file to run, file is temporary
+      codefd = open(Fields.file, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
+      if (codefd >= 0)
+         if (copy_file(STDIN_FILENO, codefd, atol(Fields.length)) < 0)
+            ERR("post copy_file");
+         unlink(Fields.file);
    } else if (strcmp(Fields.method, "PUT") == 0) {
       // copy code file to run, retain file
-      copy_code(false, false);
+      codefd = open(Fields.file, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
+      if (codefd >= 0)
+         if (copy_file(STDIN_FILENO, codefd, atol(Fields.length)) < 0)
+            ERR("put copy_file");
    } else if (strcmp(Fields.method, "GET") == 0) {
       // code file should already be there to get
-      copy_code(true, false);
+      codefd = open(Fields.file, O_RDONLY);
    } else {
       // we don't support anything else
       HTTP("400 Bad Request");
       ERR("parse_header");
+   }
+   if (codefd < 0) {
+      HTTP("500 Internal Server Error");
+      ERR(Fields.file);
    }
 
    // shift args to make room for vm path and code file
@@ -141,7 +134,9 @@ static void vm_exec(int argc, char** argv)
    umask(S_IRWXU);
 
    // become VM process to exec code
-   OK("vm_exec execve");
+   OK("execve");
+   OK(Fields.vm);
+   OK(Fields.file);
    execv(Fields.vm, args);
 
    // successful exec does not return

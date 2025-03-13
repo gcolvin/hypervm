@@ -10,35 +10,6 @@ So ... We are building a system to run multiple untrusted applications as safely
 
 Certainly! Here's a summary of the security layers in each Hypercycle node.
 
-1) Host OS: This is the foundation, the walls, the watchtowers, the gates, and the guards. An attacker must surmount all of these to breach the security perimeter of a machine.
-
-2) KVM Hypervisors: Think of these as a series of buildings within the OS walls. Each building (virtual machine) is separate; if a thief gets into one, the others remain locked tight. KVM ensures that each building can only be accessed with the right keys, keeping them secure.
-
-3) Guest OS. The interior security perimeter for each building. It's tailored to protect the specific assets inside, with its own set of locks and alarms.
-
-4) Docker: These are sealed containers inside each building. They keep the contents safe and separate from everything else in the building. If something spills in one container, it doesn't affect the others.
-
-5) Gramine: This adds specialized, tamper-proof seals to the containers. An attacker cannot get into a container or modify its contents without breaking a seal leaving obvious signs of tampering.
-
-6) TEE: the Trusted Execution Environments of SGX are like cryptographic samurai. They ensure that even if someone breaches a building and a container, a sharp koan of steel renders the contents of the container inexplicable and its execution axiomatic.
-
-7) Applications: The actual work being done. We have these layers of security to ensure that the work can go on without interference from internal or external threats.
-
-For a Hypercycle Node the major applications are AIMs and VMs.
-a) Artificial Intelligence Machines are configured at deployment time to handle data and computation and
-b) Virtual Machines are configred at runtime to manage financial services and runtime commnication between other machines.
-
-Each layer adds its own protection, making it harder for attackers to reach the core where the critical work happens. It's a comprehensive approach that secures the system from the ground up.
-
-## 1:47 PM
-
-Nice! Can we now go back over the layers in a bit more detail, so that the various programmers on the team can have a high-level understanding?
-
-
-### Copilot, 1:48 PM
-
-Absolutely, let's delve into each layer with a bit more detail for your programming team:
-
 1) Linux Host OS: This is the base operating system that manages all the hardware resources of the machine. It's responsible for the execution of all programs, including the KVM hypervisor. Security-wise, it provides features like AppArmor for application security, regular security updates, and a strong user permission model to prevent unauthorized access.
 
 2) KVM Hypervisor: KVM turns the Linux kernel into a hypervisor, allowing you to run multiple virtual machines (VMs) on a single physical server. Each VM is completely isolated from the others, providing security through separation. KVM also leverages hardware virtualization features for enhanced performance and security.
@@ -55,13 +26,11 @@ Absolutely, let's delve into each layer with a bit more detail for your programm
 
 By understanding each layer and its role in the overall security architecture, your programming team can better appreciate the importance of maintaining security practices at every level of the system. This "defense in depth" approach ensures that even if one layer is compromised, the others still provide protection, keeping the applications and data secure.
 
-
-## 1:50 PM
+## 1:40 PM
 
 This is great!  Thanks.  One more time, at the level that the security team needs.
 
-
-### Copilot, 1:50 PM
+### Copilot, 1:40 PM
 
 For the security team, it's essential to understand the intricacies of each layer's security mechanisms and potential vulnerabilities. Here's a detailed breakdown:
 

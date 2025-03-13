@@ -5,42 +5,49 @@
 // return 0 on success or EOF, negative on failure
 int copy_file(int infd, int outfd, long max)
 {
+   OK("copy_file");
    char buffer[BUF_SIZ];
    memset(buffer, 0, BUF_SIZ);
    if (max == -1) max = LONG_MAX;
+   const int buf_siz = MIN(max, BUF_SIZ);
    long ncopy = 0;
-   int nread = 0, nwrit = 0;
-   for (; ncopy < max; ncopy += nwrit) {
-      for (;;) {
-         nread = read(infd, buffer, BUF_SIZ);
-         if (nread < 0) {
-            if (errno == EINTR) { // interrupted by signal, try again
-               nread = 0;
-               continue;
+   int nread = 0, nbuff = 0, nwrit = 0;
+   while (ncopy < max) {
+
+      for (nbuff=0;;) {
+         nread = read(infd, buffer + nbuff, buf_siz - nbuff);
+         if (nread <= 0) {
+            if (nread < 0) {
+               if (errno == EINTR) { // interrupted by signal, try again
+                  nread = 0;
+                  continue;
+               }
+               memset(buffer, 0, BUF_SIZ);
+               WARN("read");
+               return -1;
             }
-            memset(buffer, 0, BUF_SIZ);
-            WARN("read");
-            return -1;
+            break;
          }
-         break;
+         nbuff += nread;
       }
-      if (nread == 0)
+      nread = nbuff;
+      if (nread == 0)   // EOF
          break;
-      for (nwrit=0; nwrit < nread; nread -= nwrit) {
-         nwrit = write(outfd, buffer + nwrit, nread);
-         if (nwrit < 0) {
-            if (errno == EINTR) { // interrupted by signal, try again
-               nwrit = 0;
-               continue;
+
+      for (nwrit=0, nbuff=0; nread > 0; nread -= nwrit, nbuff += nwrit, ncopy += nwrit) {
+         nwrit = write(outfd, buffer+nbuff, nread);
+         if (nwrit < nread) {
+            if (nwrit < 0) {
+               if (errno == EINTR)  // interrupted by signal, try again
+                  continue;
+               memset(buffer, 0, BUF_SIZ);
+               WARN("write");
+               return -1;
             }
-            memset(buffer, 0, BUF_SIZ);
-            WARN("write");
-            return -1;
          }
-         ncopy += nwrit;
       }
+      fsync(outfd);
    }
-   memset(buffer, 0, BUF_SIZ);
    return ncopy;
 }
 
@@ -62,10 +69,10 @@ static int read_char(int fd)
       if (n < 0) {
          if (errno == EINTR)     // interrupted by signal, try again
             continue;
-         return 0;
+         return -1;
       }
       if (n == 0)                // EOF
-         return 0;
+         return -1;
       return c;
    }
 }
@@ -80,7 +87,7 @@ int read_line(int fd, int max, char buffer[max])
          return -1;
       }
       c = read_char(fd);
-      if (c == 0)                // EOF or error
+      if (c == -1)               // EOF or error
          return -1;
       if (c == '\n') {           // EOL
          buffer[i] = 0;
@@ -94,15 +101,16 @@ int read_line(int fd, int max, char buffer[max])
    return i;
 }
 
-int tmp_file(const char* path, char tmp_name[FILENAME_MAX])
+int tmp_file(const char* prefix, char tmp_name[FILENAME_MAX])
 {
-   srandomdev();
+   static bool once=false; if (!once) srandom(time(NULL)+clock()+getpid()), once=true;
    int fd;
-   for (int races = 8; races; races--) {           // "impossible"
-      sprintf(tmp_name, "%s%ld", path, random());
-      fd = open(tmp_name, O_CREAT, 0600);
+   for (int races = 33; races; races--) {
+      sprintf(tmp_name, "%s%ld", prefix, random());
+      fd = open(tmp_name, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
       if (fd >= 0)
          break;
+      WARN(tmp_name);
    }
    if (fd < 0)
       ERR(tmp_name);

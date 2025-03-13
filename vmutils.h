@@ -12,7 +12,7 @@
 #include <netinet/in.h>
 #include <unistd.h>
 #include <signal.h>
-#include <regex.h>
+#include <time.h>
 #include <fcntl.h>
 #include <errno.h>
 #include <stdlib.h>
@@ -27,21 +27,17 @@
    #define OK(msg)   {}
    #define WARN(msg) {}
 #else
-   #define OK(msg)   fprintf(stderr, "%d: OK   \"%s\"\n", getpid(), msg)
-   #define WARN(msg) (fprintf(stderr, "%d: WARN \"%s\" %d=\"%s\" %s:%d\n", getpid(), \
-                              msg, errno, strerror(errno), __FILE__, __LINE__))
+   #define OK(msg)    fprintf(stderr, "%d:%s:%d\t OK  \"%s\"\n", \
+                              getpid(), __FILE__, __LINE__, msg)
+   #define WARN(msg) (fprintf(stderr, "%d:%s:%d\t WARN \"%s\" %d=\"%s\"\n", \
+                              getpid(), __FILE__, __LINE__, msg, \
+                              errno, strerror(errno)))
 #endif
-#define ERR(msg)  (fprintf(stderr, "%d: ERR  \"%s\" %d=\"%s\" %s:%d\n", getpid(), \
-                           msg, errno, strerror(errno), __FILE__, __LINE__), \
-                   exit(EXIT_FAILURE))
-#define ERRX(msg, regex, fieldx, err, errbuf, n) \
-                  (regerror(err, fieldx, errbuf, n), \
-                   fprintf(stderr, "%d: ERRX \"%s\" /%s/ %d=\"%s\" %s:%d\n", getpid(), \
-                           msg, regex, err, errbuf, __FILE__, __LINE__), \
-                   exit(EXIT_FAILURE))
-
-#define HTTP(msg) (fprintf(stdout, "HTTP/1.1 %s\n", msg))
-#define ERRHTTP(msg) (fprintf(stdout, "HTTP/1.1 %s %s:%d\n", msg, __FILE__, __LINE__))
+#define ERR(msg)     (fprintf(stderr, "%d:%s:%d\t ERR  \"%s\" %d=\"%s\"\n", \
+                              getpid(), __FILE__, __LINE__, \
+                              msg, errno, strerror(errno)), \
+                      exit(EXIT_FAILURE))
+#define HTTP(msg)    (fprintf(stdout, "HTTP/1.1 %s\n", msg))
 
 // safe I/O
 int copy_file(int infd, int outfd, long max);
@@ -53,6 +49,6 @@ int read_line(int fd, int siz, char buf[siz]);
    #define BUF_SIZ 512
 #endif
 
-int tmp_file(const char* path, char tmp_name[FILENAME_MAX]);
+int tmp_file(const char* prefix, char tmp_name[FILENAME_MAX]);
 
 #endif // VMUTILS_H

@@ -17,8 +17,8 @@ static const char USAGE[] =
 // create a socket and connect it to a local listener
 static int vmconnect_local(const char* pathname)
 {
-   int sockfd;
-   if ((sockfd = socket(AF_LOCAL, SOCK_STREAM, 0)) == -1)
+   int sockvm;
+   if ((sockvm = socket(AF_LOCAL, SOCK_STREAM, 0)) == -1)
       ERR("socket local");
 
    struct sockaddr_un connect_addr;
@@ -27,19 +27,19 @@ static int vmconnect_local(const char* pathname)
    strncpy(connect_addr.sun_path,
            pathname,
            sizeof(connect_addr.sun_path) - 1);
-   if (connect(sockfd,
+   if (connect(sockvm,
                (const struct sockaddr*)&connect_addr,
                sizeof(connect_addr)) == -1)
-      ERR("connect local");
+      ERR(pathname);
    OK("connected local");
-   return sockfd;
+   return sockvm;
 }
 
 // create a socket and connect it to a listener on the internet
 static int vmconnect_inet(const char* address, int port)
 {
-   int sockfd;
-   if ((sockfd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
+   int sockvm;
+   if ((sockvm = socket(AF_INET, SOCK_STREAM, 0)) == -1)
       ERR("socket inet");
    OK("socket inet");
 
@@ -48,19 +48,31 @@ static int vmconnect_inet(const char* address, int port)
    connect_addr.sin_family = AF_INET;
    connect_addr.sin_port = htons(port);
    if (inet_pton(AF_INET, address, &connect_addr.sin_addr) != 1)
-      ERR("inet_pton");
+      ERR(address);
 
-   if (connect(sockfd,
+   if (connect(sockvm,
                (const struct sockaddr*)&connect_addr,
                sizeof(connect_addr)) == -1)
       ERR("connect inet");
    OK("connected inet");
-   return sockfd;
+   return sockvm;
 }
 
-static void send_message(int sendfd, const char* code)
+static void read_response(int recvfd)
 {
-   OK("send_message");
+   // wait for response line
+   OK("read_response");
+   char response[BUF_SIZ];
+   if (read_line(recvfd, BUF_SIZ, response) <= 0)
+      ERR(response);
+   if (strstr(response, "HTTP/1.1 202 Accepted") == NULL)
+      ERR(response);
+}
+
+static void send_code(const char* code, int sendfd)
+{
+   OK("send_code");
+   OK(code);
    struct stat stats;
    int codefd = open(code, O_RDONLY);
    if (codefd == -1)
@@ -69,43 +81,33 @@ static void send_message(int sendfd, const char* code)
       ERR("fstat");
    long size = stats.st_size;
 
-   copy_file(codefd, sendfd, size);
+   if (copy_file(codefd, sendfd, size) < 0)
+      ERR("send code copy_file");
    close(codefd);
-}
-
-static int receive_response(int recvfd)
-{
-   // wait for response line
-   OK("receive_response");
-   char response[BUF_SIZ];
-   if (read_line(recvfd, BUF_SIZ, response) <= 0) {
-      ERR("read_line");
-      return EXIT_FAILURE;
-   }
-   if (strstr(response, "HTTP/1.1 202 Accepted") == NULL) {
-      ERR(response);
-      return EXIT_FAILURE;
-   }
-   return EXIT_SUCCESS;
 }
 
 int vm_client(const char* address, int port, const char* code)
 {
    OK("vm_client");
-   int sockfd;
+
+   // get socket for new VM via local or internet address of hypervm
+   int sockvm;
    if (port == 0)
-      sockfd = vmconnect_local(address);
+      sockvm = vmconnect_local(address);
    else
-      sockfd = vmconnect_inet(address, port);
-   int sendfd = dup(sockfd);
-   int recvfd = dup(sockfd);
-   if (close(sockfd) == -1)
-      ERR("sockfd close");
+      sockvm = vmconnect_inet(address, port);
+
+   // separate sending and recieving ends of socket
+   int sendfd = dup(sockvm);
+   int recvfd = dup(sockvm);
+   if (close(sockvm) == -1)
+      ERR("sockvm close");
 
    // zombie apocalypse prevention
    if (signal(SIGCHLD, SIG_IGN) == SIG_ERR)
       ERR("signal");
 
+   // fork for ascync i/o
    pid_t pid = fork();
    if (pid < 0) {
       ERR("fork");
@@ -113,37 +115,39 @@ int vm_client(const char* address, int port, const char* code)
    } else if (pid > 0) {
 
       OK("vm_client parent");
-
       if (close(recvfd) == -1)
          ERR("recvfd close");
 
-      // send message to hypervm
-      send_message(sendfd, code);
+      // send code to hypervm to be run by VM
+      send_code(code, sendfd);
+      OK("code sent");
 
       // stream stdin to connected VM
       if (copy_file(STDIN_FILENO, sendfd, -1) < 0)
          ERR("sendfd copy_file");
+      OK("file copied");
 
       if (shutdown(sendfd, SHUT_WR) == -1 && errno != ENOTCONN)
          ERR("sendfd shutdown");
    } else {
 
       OK("vm_client child");
-
       if (close(sendfd) == -1)
          ERR("sendfd close");
 
-      // read response line from hypervm
-      if (receive_response(recvfd) == EXIT_FAILURE)
-         ERR("receive_response");
+      // read response line
+      read_response(recvfd);
+      OK("response read");
 
       // stream connected VM to stdout
       if (copy_file(recvfd, STDOUT_FILENO, -1) < 0)
          ERR("recvfd copy_file");
+      OK("file copied");
 
       if (close(recvfd))
          ERR("recvfd close");
    }
+   OK("EXIT_SUCCESS");
    return EXIT_SUCCESS;
 }
 
