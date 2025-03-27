@@ -40,13 +40,14 @@ int hyper_python(char* python_code)
       ERR(python_tmp);
    atexit(tmp_file_handler);
 
-   // copy python code to temporary file with necessary header context
+   // copy python code to temporary file with necessary context
+   // so that message Header is in HyperVM namespace in program code
    const char* prefix =
       "print(\"HTTP/1.1 202 Accepted\")\n"
       "class HyperVM:\n"
       "    Header = \\\n";
    const int xlen = strlen(prefix);
-   if (write (execfd, prefix, xlen) < xlen)
+   if (write(execfd, prefix, xlen) < xlen)
       ERR("write python tmp");
    if (copy_file(codefd, execfd, -1) < 0)
       ERR("copy_file tmp");
