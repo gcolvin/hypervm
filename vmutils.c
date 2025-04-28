@@ -1,11 +1,11 @@
 #include "vmutils.h"
 
-// copy max bytes from infd to end of outfd, or LONG_MAX if max is -1
+// append max bytes from infd to end of outfd, or LONG_MAX if max is -1
 // zero fill buffer on return
 // return 0 on success or EOF, negative on failure
-int copy_file(int infd, int outfd, long max)
+int append_file(int infd, int outfd, long max)
 {
-   OK("copy_file");
+   OK("append_file");
    char buffer[BUF_SIZ];
    memset(buffer, 0, BUF_SIZ);
    if (max == -1) max = LONG_MAX;
@@ -101,25 +101,9 @@ int read_line(int fd, int max, char buffer[max])
    return i;
 }
 
-int tmp_file(const char* prefix, char tmp_name[FILENAME_MAX])
-{
-   static bool once=false; if (!once) srandom(time(NULL)+clock()+getpid()), once=true;
-   int fd;
-   for (int races = 33; races; races--) {
-      sprintf(tmp_name, "%s%ld", prefix, random());
-      fd = open(tmp_name, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
-      if (fd >= 0)
-         break;
-      WARN(tmp_name);
-   }
-   if (fd < 0)
-      ERR(tmp_name);
-   return fd;
-}
-
 #if 0
 int main() {
-   copy_file(STDIN_FILENO, STDOUT_FILENO, -1);
+   append_file(STDIN_FILENO, STDOUT_FILENO, -1);
 }
 #endif
 #if 0

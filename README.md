@@ -53,8 +53,6 @@ When the _VM_ starts, the socket that connected the client to the _HyperVM_ rema
  * Write results to `stdout` for so long as there is data to read and process on `stdin`, then halt.  E.g. for preprocessing or postprocessing data on the wire.
  * Any other protocol that can be implemented on sockets.
 
-That is to say again, any program meeting the simple requirement of reading from `stdin` and writing to `stdout` can be used as a _VM_ given a compatible client.
-
 # Building and Testing
 
 ## Building for Linux
@@ -65,19 +63,24 @@ Run `make` (non-debug) or `make DEBUG=1` (debug) in this directory.
 
 Run `make SGX=0` or `make SGX=1 DEBUG=1`in this directory.
 
-## Testing Hello World with Gramine
+## Testing Hello World
 
-First, run a hypervm server in a shell, with or without SGX. E.g.
+First, run a hypervm server in a shell. E.g.
 
-With SGX:
+### Without Gramine:
 ```
-   gramine-sgx hypervm vmrust 0.0.0.0 6666
+   hypervm vmpython 0.0.0.0 6666
 ```
-Without SGX:
+### With Gramine:
 ```
    gramine-direct hypervm vmpython 0.0.0.0 6666
 ```
+### With Gramine and SGX:
+```
+   gramine-direct hypervm vmpython 0.0.0.0 6666
+   gramine-sgx hypervm vmpython 0.0.0.0 6666
+```
 Then, in another shell, send a request for computation to the server. E.g.
 ```
-   ./vmclient 0.0.0.0 6666 < python/hello.py
+   ./vmclient 0.0.0.0 6666 < test/hello.py
 ```

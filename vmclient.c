@@ -10,6 +10,7 @@ static const char USAGE[] =
    "     Address socket by either\n"
    "     * an AF_LOCAL pathname or\n"
    "     * an AF_INET IP address (dotted decimal) and port number.\n"
+   "   Run the code file.\n"
    "   Asynchronously copy stdio to and from the socket.\n";
 
 #include "vmutils.h"
@@ -81,8 +82,8 @@ static void send_code(const char* code, int sendfd)
       ERR("fstat");
    long size = stats.st_size;
 
-   if (copy_file(codefd, sendfd, size) < 0)
-      ERR("send code copy_file");
+   if (append_file(codefd, sendfd, size) < 0)
+      ERR("send code append_file");
    close(codefd);
 }
 
@@ -123,8 +124,8 @@ int vm_client(const char* address, int port, const char* code)
       OK("code sent");
 
       // stream stdin to connected VM
-      if (copy_file(STDIN_FILENO, sendfd, -1) < 0)
-         ERR("sendfd copy_file");
+      if (append_file(STDIN_FILENO, sendfd, -1) < 0)
+         ERR("sendfd append_file");
       OK("file copied");
 
       if (shutdown(sendfd, SHUT_WR) == -1 && errno != ENOTCONN)
@@ -140,8 +141,8 @@ int vm_client(const char* address, int port, const char* code)
       OK("response read");
 
       // stream connected VM to stdout
-      if (copy_file(recvfd, STDOUT_FILENO, -1) < 0)
-         ERR("recvfd copy_file");
+      if (append_file(recvfd, STDOUT_FILENO, -1) < 0)
+         ERR("recvfd append_file");
       OK("file copied");
 
       if (close(recvfd))

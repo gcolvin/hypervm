@@ -11,6 +11,15 @@
 //   [content-length: <n code bytes>]
 //
 //
+//   --Hypercycle 8imd4j5ui4ld2dqzrvd287h39z0m4p1imd4j5ui4ldz
+//   content-type: application/json
+//
+//
+//   <JSON data>
+//   --Hypercycle8imd4j5ui4ld2dqzrvd287h39z0m4p1imd4j5ui4ldz
+//   content-type: application/hyper-<vm>
+//
+//
 //   <source code bytes>
 //
 // Responses:
@@ -20,6 +29,7 @@
 //    or an error message.
 //
 // HTTP messages required by the HyperVM are handled here.
+
 //
 #include "vmutils.h"
 
@@ -29,8 +39,8 @@
 // fields are parsed as copies of header content
 static struct {
    char method[FILENAME_MAX];
-   char path[FILENAME_MAX];
-   char file[FILENAME_MAX];
+   char json[FILENAME_MAX];
+   char code[FILENAME_MAX];
    char vm[FILENAME_MAX];
    char length[FILENAME_MAX];
 } Fields;
@@ -58,7 +68,7 @@ static int parse_header()
       }
       char scan[MAX_LINE];
       if (i == 0) {
-         if (sscanf(line, "%s %[0-9a-zA-Z/._-] HTTP/1.1", Fields.method, Fields.file) == 0)
+         if (sscanf(line, "%s %[0-9a-zA-Z/._-] HTTP/1.1", Fields.method, Fields.code) == 0)
             return -1;
          if (strcmp(Fields.method, "POST") == 0)
             continue;
@@ -95,24 +105,47 @@ static void vm_exec(int argc, char** argv)
       ERR("parse_header");
    }
 
-   int codefd = 0;
+   int jsonfd = 0, codefd = 0;
    if (strcmp(Fields.method, "POST") == 0) {
+
+      // copy json data file, file is temporary
+      jsonfd = open(Fields.json, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
+      parse_json();
+      unlink(Fields.json);
+
       // copy code file to run, file is temporary
-      codefd = open(Fields.file, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
+      codefd = open(Fields.code, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
       if (codefd >= 0)
-         if (copy_file(STDIN_FILENO, codefd, atol(Fields.length)) < 0)
-            ERR("post copy_file");
-         unlink(Fields.file);
+         if (append_file(STDIN_FILENO, codefd, atol(Fields.length)) < 0)
+            ERR("post append_file");
+         unlink(Fields.code);
+
    } else if (strcmp(Fields.method, "PUT") == 0) {
+
+      // copy json data file, retain file
+      jsonfd = open(Fields.json, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
+      parse_json();
+
       // copy code file to run, retain file
-      codefd = open(Fields.file, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
+      codefd = open(Fields.code, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
       if (codefd >= 0)
-         if (copy_file(STDIN_FILENO, codefd, atol(Fields.length)) < 0)
-            ERR("put copy_file");
+         if (append_file(STDIN_FILENO, codefd, atol(Fields.length)) < 0)
+            ERR("put append_file");
+
    } else if (strcmp(Fields.method, "GET") == 0) {
+
+      // file should already be there to get
+      jsonfd = open(Fields.json, O_RDONLY);
+      if (codefd == -1)
+         ERR("get append_file");
+
       // code file should already be there to get
-      codefd = open(Fields.file, O_RDONLY);
+      codefd = open(Fields.code, O_RDONLY);
+      if (codefd == -1)
+         ERR("get append_file");
+
    } else {
+
       // we don't support anything else
       HTTP("400 Bad Request");
       ERR("parse_header");
@@ -122,13 +155,14 @@ static void vm_exec(int argc, char** argv)
       ERR(Fields.file);
    }
 
-   // shift args to make room for vm path and code file
+   // shift args to make room for vm path, json file and code file
    char** args = calloc(argc + 1, sizeof(char*));
-   for (int i=1, j=2; i < argc; ++i, ++j) {
+   for (int i=1, j=3; i < argc; ++i, ++j) {
       argv[j] = argv[i];
    }
    args[0] = Fields.vm;
-   args[1] = Fields.file;
+   args[1] = Fields.json;
+   args[2] = Fields.code;
 
    // keep your hands to yourself
    umask(S_IRWXU);
@@ -136,7 +170,8 @@ static void vm_exec(int argc, char** argv)
    // become VM process to exec code
    OK("execve");
    OK(Fields.vm);
-   OK(Fields.file);
+   OK(Fields.json);
+   OK(Fields.code);
    execv(Fields.vm, args);
 
    // successful exec does not return
