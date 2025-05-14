@@ -4,13 +4,13 @@
 // it connects a socket to a hypervm via a pathname or internet address
 
 static const char USAGE[] =
-   "Usage: vmclient address[:port] code [< input] [> output]\n"
+   "Usage: vmclient address[:port] message-file [< input] [> output]\n"
    "\n"
    "   Connect a socket to a hypervm. \n"
    "     Address socket by either\n"
    "     * an AF_LOCAL pathname or\n"
    "     * an AF_INET IP address (dotted decimal) and port number.\n"
-   "   Run the code file.\n"
+   "   Run the message file.\n"
    "   Asynchronously copy stdio to and from the socket.\n";
 
 #include "vmutils.h"
@@ -70,24 +70,24 @@ static void read_response(int recvfd)
       ERR(response);
 }
 
-static void send_code(const char* code, int sendfd)
+static void send_message(const char* message, int sendfd)
 {
-   OK("send_code");
-   OK(code);
+   OK("send_message");
+   OK(message);
    struct stat stats;
-   int codefd = open(code, O_RDONLY);
-   if (codefd == -1)
-      ERR(code);
-   if (fstat(codefd, &stats))
+   int messagefd = open(message, O_RDONLY);
+   if (messagefd == -1)
+      ERR(message);
+   if (fstat(messagefd, &stats))
       ERR("fstat");
    long size = stats.st_size;
 
-   if (append_file(codefd, sendfd, size) < 0)
-      ERR("send code append_file");
-   close(codefd);
+   if (append_file(messagefd, sendfd, size) < 0)
+      ERR("send message append_file");
+   close(messagefd);
 }
 
-int vm_client(const char* address, int port, const char* code)
+int vm_client(const char* address, int port, const char* message)
 {
    OK("vm_client");
 
@@ -119,9 +119,9 @@ int vm_client(const char* address, int port, const char* code)
       if (close(recvfd) == -1)
          ERR("recvfd close");
 
-      // send code to hypervm to be run by VM
-      send_code(code, sendfd);
-      OK("code sent");
+      // send message to hypervm to be run by VM
+      send_message(message, sendfd);
+      OK("message sent");
 
       // stream stdin to connected VM
       if (append_file(STDIN_FILENO, sendfd, -1) < 0)

@@ -40,7 +40,7 @@
 #define HTTP(msg)    (fprintf(stdout, "HTTP/1.1 %s\n", msg))
 
 // safe I/O
-int copy_file(int infd, int outfd, long max);
+int append_file(int infd, int outfd, long max);
 int read_line(int fd, int siz, char buf[siz]);
 
 #ifdef PIPE_BUF
@@ -48,7 +48,5 @@ int read_line(int fd, int siz, char buf[siz]);
 #else
    #define BUF_SIZ 512
 #endif
-
-int tmp_file(const char* prefix, char tmp_name[FILENAME_MAX]);
 
 #endif // VMUTILS_H

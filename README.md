@@ -22,15 +22,29 @@ A child process:
 
 ## HTTP Requests
 
-To begin a session, a _HyperVM client_ sends a message to the _HyperVM_ on a connected socket:  an `HTTP POST`.  For example,
+To begin a session, a _HyperVM client_ sends a message to the _HyperVM_ on a connected socket:  an `HTTP 'POST', 'PUT', or 'GET'.  For example,
 ```
-   POST /brain/trust/stupid.rs HTTP/1.1
-   Content-Type: application/x-hyper-rust
-   Content-Length: 43
+   POST /brain/trust/stupid HTTP/1.1
+   content-type: multipart/mixed
+
+
+   --Hypercycle81Xy4j3HG0FPJt1S0XluqwOvTFFA5q17tQJaXIwnn2b
+   content-type: application/json
+
+
+   {
+      "from" : "xxx"
+      "to" : "yyy"
+
+   }
+   --Hypercycle81Xy4j3HG0FPJt1S0XluqwOvTFFA5q17tQJaXIwnn2b
+   Content-Type: application/hyper-rust
 
    fn main() {
       println!("Am I stupid?");
    }
+
+
 ```
 would cause the code for a very stupid brain to be copied to the temporary file `/brain/trust/stupid.rs` and executed by _Hypercycle's_ `hyper-rust` VM.
 
