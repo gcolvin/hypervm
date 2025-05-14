@@ -24,7 +24,7 @@ int hyper_python(char** argv)
    OK(argv[1]);
 
    // use pylint to check code first
-//   char *argv_pylint[] = {"pylint", python_code, NULL};
+//   char *argv_pylint[] = {"pylint", argv[1], NULL};
 //   run_child(argv_pylint);
 
    // use python3 to run the python code
