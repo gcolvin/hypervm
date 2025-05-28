@@ -44,6 +44,7 @@ static int parse_header()
    int n = 0;
    char line[MAX_LINE];
    for (int i=0, blanks=0;; ++i, ++n) {
+      char field[MAX_LINE];
       int len = read_line(STDIN_FILENO, MAX_LINE, line);
       OK(line);
       if (len < 0)
@@ -69,14 +70,14 @@ static int parse_header()
          if (strcmp(Fields.method, "GET") == 0)
             continue;
          return -1;
-      } else [
-         if (fields.vm[0] == 0)
-            if (sscanf(line, "%s application/%[0-9a-zA-Z/._-]", field, fields.vm)) {
+      } else {
+         if (Fields.vm[0] == 0)
+            if (sscanf(line, "%s application/%[0-9a-zA-Z/._-]", field, Fields.vm)) {
                if (strcasecmp(field,"content-type:") == 0)
                   continue;
             }
-         if (fields.length[0] == 0)
-            if (sscanf(line, "%s %[0-9-]", field, fields.length)) {
+         if (Fields.length[0] == 0)
+            if (sscanf(line, "%s %[0-9-]", field, Fields.length)) {
                if (strcasecmp(field,"content-length:") == 0)
                   continue;
             }
@@ -91,6 +92,8 @@ static int parse_header()
 
 static int open_code_file()
 {
+   int codefd = 0;
+
    // POST: temp code file to run now
    if (strcmp(Fields.method, "POST") == 0) {
       codefd = open(Fields.code, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
@@ -133,7 +136,7 @@ static void vm_exec(int argc, char** argv)
       ERR("parse_header");
    }
 
-   int codefd = open_code_files();
+   int codefd = open_code_file();
    if (codefd == -1) {
       HTTP("400 Bad Request");
       ERR("Fields.code");
@@ -141,11 +144,9 @@ static void vm_exec(int argc, char** argv)
    if (codefd == 0)  // PUT doesn't run code
       exit(0);
 
-   int codefd = 0;
-
    // append hypercycle header and null terminator
-   static char** args = calloc(argc + 3, sizeof(char*));
-   memcpy(args, argv, argc)
+   char** args = calloc(argc + 3, sizeof(char*));
+   memcpy(args, argv, argc);
    args[0] = Fields.vm;
    args[argc++] = "--hyper ";
    args[argc++] = Fields.hyper;
