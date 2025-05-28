@@ -121,17 +121,14 @@ void hyper_vm(const char* address, int port, const char* executable, char** args
          if (dup2(connfd, STDOUT_FILENO) == -1)
             ERR("dup2 stdout");
 
-         // keep your hands to yourself
-         umask(S_IRWXU);
-
-         // becomes the process running the executable file
+         // become the process running the executable file
          // optionally running in gramine/sgx or other enclave
-         OK("hypervm execv");
          OK(executable);
+         umask(S_IRWXU);
          execv(executable, args);
 
          // successful exec cannot return
-         ERR("execl");
+         ERR(executable);
       }
    }
 }

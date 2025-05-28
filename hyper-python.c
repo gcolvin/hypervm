@@ -8,14 +8,15 @@ static void run_child(char *argv[])
 {
    OK("run_child");
    OK(argv[0]);
-   int pid;
-   int err = posix_spawnp(&pid, argv[0], NULL, NULL, argv, NULL);
-   if (err)
-      ERR("posix_spawnp");
 
-   int status;
-   if (waitpid(pid, &status, 0) == -1)
-      ERR("waitpid");
+   // become VM process to exec code
+   OK(argv[0]);
+   umask(S_IRWXU);
+   execv(argv[0], argv);
+
+   // successful exec cannot return
+   ERR(argv[0]);
+
 }
 
 int hyper_python(char** argv)

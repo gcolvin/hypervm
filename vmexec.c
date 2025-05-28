@@ -1,10 +1,10 @@
 //
-// Executes the <source code> in an HTTP message on stdin with the given <vm>.
+// Executes the <source code> in an HTTP message with the given <vm>.
 //    POST runs the code
 //    PUT runs the code and stores it at <code-path>
 //    GET runs the code stored at <code-path>
 //
-// Request syntax 1:
+// Request syntax:
 //
 //   <POST|PUT|GET> <code-path> HTTP/1.1
 //   hypercyle: <json>
@@ -12,24 +12,8 @@
 //   content-length: <n code bytes>
 //
 //
-//   <code bytes>
+//   <source code bytes>
 //
-// Request syntax 2: [To be completed -- picky, picky]
-//
-//   <POST|PUT|GET> <message-path> HTTP/1.1
-//   content-type: multipart/mixed
-//
-//
-//   --Hypercycle81Xy4j3HG0FPJt1S0XluqwOvTFFA5q17tQJaXIwnn2b
-//   content-type: application/json
-//
-//
-//   <JSON data>
-//   --Hypercycle81Xy4j3HG0FPJt1S0XluqwOvTFFA5q17tQJaXIwnn2b
-//   content-type: application/<hyper-vm>
-//
-//
-//   <code bytes>
 //
 // Responses:
 //
@@ -37,25 +21,18 @@
 //
 //    or an error message.
 //
-// HTTP messages required by the HyperVM are handled here.
-//
-
 #include "vmutils.h"
 
-// Hypercycle8 identifier with random suffix.  ~256 bits of entropy.
-#define HYPER_MAGIC "Hypercycle81Xy4j3HG0FPJt1S0XluqwOvTFFA5q17tQJaXIwnn2b"
-
 // should be more than enough. if not the post will fail with 400 Bad Request
-#define MAX_LINE (FILENAME_MAX/64*64+64)
+#define MAX_LINE FILENAME_MAX
 
 // fields are parsed as copies of header content
 static struct {
-   char method [FILENAME_MAX];
-   char type   [FILENAME_MAX];
-   char vm     [FILENAME_MAX];
-   char length [FILENAME_MAX];
-   char hyper  [FILENAME_MAX];
-   char code   [FILENAME_MAX];
+   char method [MAX_LINE]; // POST, PUT or GET
+   char hyper  [MAX_LINE]; // hypercycle JSON header
+   char code   [MAX_LINE]; // path to code to store or run
+   char vm     [MAX_LINE]; // path to VM to run code
+   char length [MAX_LINE]; // length of code in message
 } Fields;
 
 // parse out header fields from stdin
@@ -64,10 +41,8 @@ static int parse_header()
    OK("parse_header");
    errno = 0;
    bool header = true;
-   bool magic = true;
-   int codefd = 0;
-   char line[MAX_LINE];
    int n = 0;
+   char line[MAX_LINE];
    for (int i=0, blanks=0;; ++i, ++n) {
       int len = read_line(STDIN_FILENO, MAX_LINE, line);
       OK(line);
@@ -88,60 +63,64 @@ static int parse_header()
          if (sscanf(line, "%s %[0-9a-zA-Z/._-] HTTP/1.1", Fields.method, Fields.code) != 2)
             return -1;
          if (strcmp(Fields.method, "POST") == 0)
-            codefd = open(Fields.code, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
-            if (codefd < 0)
-               return -1;
-            unlink(Fields.code);
             continue;
          if (strcmp(Fields.method, "PUT") == 0)
-            codefd = open(Fields.code, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
-            if (codefd < 0)
-               return -1;
             continue;
          if (strcmp(Fields.method, "GET") == 0)
-            codefd = open(Fields.code, O_RDONLY);
-            if (codefd == -1)
-               return -1;
             continue;
+         return -1;
+      } else [
+         if (fields.vm[0] == 0)
+            if (sscanf(line, "%s application/%[0-9a-zA-Z/._-]", field, fields.vm)) {
+               if (strcasecmp(field,"content-type:") == 0)
+                  continue;
+            }
+         if (fields.length[0] == 0)
+            if (sscanf(line, "%s %[0-9-]", field, fields.length)) {
+               if (strcasecmp(field,"content-length:") == 0)
+                  continue;
+            }
          return -1;
       }
 
-      if (header) {
-         if (sscanf(line, "content-type: application/%s", Fields.type) == 1) {
-            if (sscanf(line, "content-type: application/hyper-%s", Fields.vm) == 1) {
-               strcpy(Fields.vm, Fields.type);
-            }
-         }
-         if (sscanf(line, "content-length: %[0-9-]", Fields.length) == 1)
-            continue;
-         if (sscanf(line, "hypercycle: %s", Fields.hyper) == 1)
-            continue;
-         else
-            return -1;
-      }
+      // data
 
-      // copy lines to appropriate place
-      if (*Fields.vm)
-         write(codefd, line, strlen(line));
-      else if (magic && strcmp(Fields.type, "json") == 0) {
-         long len = strlen(Fields.hyper);
-         strncpy(Fields.hyper + len, line, MAX_LINE - len);
-      }
-
-      // multipart boundaries
-      if (strcmp(line, "__"HYPER_MAGIC"___") == 0) // last multipart
-         break;
-      if (strcmp(line, "__"HYPER_MAGIC) == 0) {    // next multipart
-         magic = true;
-         header = true;
-         Fields.type[0] = 0;
-         Fields.vm[0] = 0;
-         continue;
-      }
    }
    return n;
 }
 
+static int open_code_file()
+{
+   // POST: temp code file to run now
+   if (strcmp(Fields.method, "POST") == 0) {
+      codefd = open(Fields.code, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
+      if (codefd == -1)
+         return -1;
+      unlink(Fields.code);
+      if (append_file(STDIN_FILENO, codefd, atol(Fields.length)) < 0)
+         return -1;
+
+   // PUT: store code file to run with GET later
+   } else if (strcmp(Fields.method, "PUT") == 0) {
+      codefd = open(Fields.code, O_RDWR|O_CREAT|O_TRUNC, S_IRWXG|S_IRWXU);
+      if (codefd == -1)
+         return -1;
+      if (append_file(STDIN_FILENO, codefd, atol(Fields.length)) < 0)
+         return -1;
+      return close(codefd);
+
+   // GET: retrieve stored file to run now
+   } else if (strcmp(Fields.method, "GET") == 0) {
+      codefd = open(Fields.code, O_RDONLY);
+      if (codefd == -1)
+         return -1;
+
+   // we don't support anything else
+   } else {
+      return -1;
+   }
+   return codefd;
+}
 
 // parse header fields into files and paths for exec
 // send appropriate HTTP responses for errors or success
@@ -154,17 +133,23 @@ static void vm_exec(int argc, char** argv)
       ERR("parse_header");
    }
 
-   // shift args to make room for hypercycle header
-   char** args = calloc(argc + 3, sizeof(char*));
-   args[0] = argv[0];
-   args[1] = Fields.hyper;
-   OK(args[0]);
-   OK(args[1]);
-   for (int j=2, i=1; i < argc; ++i, ++j) {
-      args[j] = argv[i];
-      OK(args[j]);
+   int codefd = open_code_files();
+   if (codefd == -1) {
+      HTTP("400 Bad Request");
+      ERR("Fields.code");
    }
-   argc += 1;
+   if (codefd == 0)  // PUT doesn't run code
+      exit(0);
+
+   int codefd = 0;
+
+   // append hypercycle header and null terminator
+   static char** args = calloc(argc + 3, sizeof(char*));
+   memcpy(args, argv, argc)
+   args[0] = Fields.vm;
+   args[argc++] = "--hyper ";
+   args[argc++] = Fields.hyper;
+   args[argc] = NULL;
 
    // keep your hands to yourself
    umask(S_IRWXU);
