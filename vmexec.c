@@ -25,7 +25,6 @@
 
 // should be more than enough. if not the post will fail with 400 Bad Request
 #define MAX_LINE FILENAME_MAX
-#define MAX_CODE MAX_LINE*16384
 
 // fields are parsed as copies of header content
 static struct {
@@ -33,7 +32,7 @@ static struct {
    char hyper  [MAX_LINE]; // hypercycle JSON header
    char code   [MAX_LINE]; // path to code to store or run
    char vm     [MAX_LINE]; // path to VM to run code
-   char length [MAX_CODE]; // length of code in message
+   char length [MAX_LINE]; // length of code in message
 } Fields;
 
 // parse out header fields from stdin
@@ -44,7 +43,6 @@ static int parse_header()
    bool header = true;
    int n = 0;
    char line[MAX_LINE];
-   char code[MAX_CODE];
    for (int i=0, blanks=0;; ++i, ++n) {
       char field[MAX_LINE];
       int len = read_line(STDIN_FILENO, MAX_LINE, line);
