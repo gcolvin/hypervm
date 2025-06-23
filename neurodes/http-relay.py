@@ -26,8 +26,7 @@ def http_relay(fd, script):
 try:
    # open socket
    if len(argv) < 2:
-      print(USAGE)
-      returh
+      sys.exit(USAGE)
    if (sscanf(argv[1], '$s:$d', address, port)
       sockfd = vmconnect_inet(address, port)
    elif (sscanf(argv[1], '$s', path)
@@ -35,7 +34,7 @@ try:
    else:
       sys.exit(USAGE)
    if not sockfd
-      sys.exit("couldn't open socket")
+      raise Exception("connect to socket failed")
 
    # loop processing HTTP requests
    while http_relay(sockfd, script):
@@ -43,7 +42,6 @@ try:
       continue
 
 except Exception as e:
-   os.stdout.write('HTTP/1.1 500 Internal Server Error\r\n\r\n{str(e)}')
    os.stdout.write('HTTP/1.1 500 Internal Server Error\r\n\r\n{str(e)}')
    return False
 
