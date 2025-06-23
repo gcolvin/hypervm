@@ -52,7 +52,7 @@ int append_file(int infd, int outfd, long max)
 }
 
 // read all and only line from file into buffer, very carefully:
-//    input line is \r\n, \n, \0 or EOF terminated
+//    input line is \r\n, \n, \0 or EOF terminated, terminator not included in line
 //    must read one byte at a time so tail after terminator remains available
 // on success:
 //    buffer is zero filled after line to end of buffer
@@ -61,7 +61,7 @@ int append_file(int infd, int outfd, long max)
 //    buffer is zero filled
 //    return -1
 // who knew it could be so difficult?
-static int read_char(int fd)
+int read_char(int fd)
 {
    for (;;) {
       char c;
@@ -100,6 +100,61 @@ int read_line(int fd, int max, char buffer[max])
   }
    return i;
 }
+
+// bind socket to local address and return descriptor
+static int bind_local(const char* pathname)
+{
+   // use local sockets -- this works only on same machine
+   int sockfd;
+   if ((sockfd = socket(AF_LOCAL, SOCK_STREAM, 0)) == -1)
+      ERR("socket");
+
+   // path must not be in use
+   if (unlink(pathname) == -1 && errno != ENOENT)
+      ERR("unlink");
+
+   // initialize sockaddr with named path and bind to it
+   struct sockaddr_un bind_addr;
+   memset(&bind_addr, 0, sizeof(bind_addr));
+   bind_addr.sun_family = AF_UNIX;
+
+   strncpy(bind_addr.sun_path,
+         pathname,
+         sizeof(bind_addr.sun_path) - 1);
+
+   if (bind(sockfd,
+          (const struct sockaddr*)&bind_addr,
+          sizeof(bind_addr)) == -1) {
+      ERR("bind");
+   }
+   OK("bind");
+
+   return sockfd;
+}
+
+// bind socket to internet address and return descriptor
+static int bind_inet(const char* address, int port)
+{
+   // use internet sockets
+   int sockfd;
+   if ((sockfd = socket(AF_INET, SOCK_STREAM, 0)) == -1)
+      ERR("socket");
+   OK("socket");
+
+   // initialize sockaddr with port and IP address
+   struct sockaddr_in bind_addr;
+   bind_addr.sin_family = AF_INET;
+   bind_addr.sin_port = htons(port);
+   if (inet_pton(AF_INET, address, &bind_addr.sin_addr) != 1)
+      ERR("inet_pton");
+   if (bind(sockfd, (struct sockaddr*)&bind_addr, sizeof(bind_addr)) == -1)
+      ERR("bind");
+   OK("bind");
+
+   return sockfd;
+}
+
+
 
 #if 0
 int main() {

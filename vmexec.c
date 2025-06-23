@@ -24,7 +24,7 @@
 #include "vmutils.h"
 
 // should be more than enough. if not the post will fail with 400 Bad Request
-#define MAX_LINE FILENAME_MAX
+#define MAX_LINE MAX(64*1024,2*FILENAME_MAX)
 
 // fields are parsed as copies of header content
 static struct {
@@ -44,7 +44,6 @@ static int parse_header()
    int n = 0;
    char line[MAX_LINE];
    for (int i=0, blanks=0;; ++i, ++n) {
-      char field[MAX_LINE];
       int len = read_line(STDIN_FILENO, MAX_LINE, line);
       OK(line);
       if (len < 0)
@@ -60,6 +59,7 @@ static int parse_header()
       }
 
       // HTTP header
+      // require
       if (i == 0) {
          if (sscanf(line, "%s %[0-9a-zA-Z/._-] HTTP/1.1", Fields.method, Fields.code) != 2)
             return -1;
@@ -71,21 +71,24 @@ static int parse_header()
             continue;
          return -1;
       } else {
-         if (Fields.vm[0] == 0)
-            if (sscanf(line, "%s application/%[0-9a-zA-Z/._-]", field, Fields.vm)) {
-               if (strcasecmp(field,"content-type:") == 0)
-                  continue;
-            }
-         if (Fields.length[0] == 0)
-            if (sscanf(line, "%s %[0-9-]", field, Fields.length)) {
-               if (strcasecmp(field,"content-length:") == 0)
-                  continue;
-            }
-         return -1;
+
+         // use last duplicate, skip fileds we don't use
+         char field[MAX_LINE];
+         if (sscanf(line, "%s %s}", field, Fields.hypercycle) == 2) {
+            if (strcasecmp(field,"hypercycle:") == 0)
+               continue;
+         }
+         if (sscanf(line, "%s application/%[0-9a-zA-Z/._-]", field, Fields.vm) == 2) {
+            if (strcasecmp(field,"content-type:") == 0)
+               continue;
+            Fields.vm[0] = 0;
+         }
+         if (sscanf(line, "%s %[0-9-]", field, Fields.length) = 2) {
+            if (strcasecmp(field,"content-length:") == 0)
+               continue;
+            Fields.length[0] = 0;
+         }
       }
-
-      // data
-
    }
    return n;
 }
@@ -141,8 +144,10 @@ static void vm_exec(int argc, char** argv)
       HTTP("400 Bad Request");
       ERR("Fields.code");
    }
-   if (codefd == 0)  // PUT doesn't run code
-      exit(0);
+   HTTP("202 Accepted");
+
+   if (codefd == 0)  // PUT doesn't run the code
+      return;
 
    // append hypercycle header and null terminator
    char** args = calloc(argc + 3, sizeof(char*));

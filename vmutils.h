@@ -28,25 +28,33 @@
    #define WARN(msg) {}
 #else
    #define OK(msg)    fprintf(stderr, "%d:%s:%d\t OK  \"%s\"\n", \
-                              getpid(), __FILE__, __LINE__, msg)
+                              getpid(), __FILE__, __LINE__, msg), fflush(stderr))
    #define WARN(msg) (fprintf(stderr, "%d:%s:%d\t WARN \"%s\" %d=\"%s\"\n", \
                               getpid(), __FILE__, __LINE__, msg, \
-                              errno, strerror(errno)))
+                              errno, strerror(errno), fflush(stderr)))
 #endif
 #define ERR(msg)     (fprintf(stderr, "%d:%s:%d\t ERR  \"%s\" %d=\"%s\"\n", \
                               getpid(), __FILE__, __LINE__, \
-                              msg, errno, strerror(errno)), \
+                              msg, errno, strerror(errno)), fflush(stderr))
                       exit(EXIT_FAILURE))
-#define HTTP(msg)    (fprintf(stdout, "HTTP/1.1 %s\n", msg))
+#define HTTP(msg)    (fprintf(stdout, "HTTP/1.1 %s\n", msg), fflush(stdout))
 
 // safe I/O
 int append_file(int infd, int outfd, long max);
+int read_char(int fd);
 int read_line(int fd, int siz, char buf[siz]);
+
+// bind socket to local address and return descriptor
+int bind_local(const char* pathname);
+
+// bind socket to internet address and return descriptor
+int bind_inet(const char* address, int port)
+
 
 #ifdef PIPE_BUF
    #define BUF_SIZ PIPE_BUF
 #else
-   #define BUF_SIZ 512
+   #define BUF_SIZ 4096
 #endif
 
 #endif // VMUTILS_H

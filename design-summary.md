@@ -12,7 +12,7 @@ Certainly! Here's a summary of the security layers in each Hypercycle node.
 
 1) Linux Host OS: This is the base operating system that manages all the hardware resources of the machine. It's responsible for the execution of all programs, including the KVM hypervisor. Security-wise, it provides features like AppArmor for application security, regular security updates, and a strong user permission model to prevent unauthorized access.
 
-2) KVM Hypervisor: KVM turns the Linux kernel into a hypervisor, allowing you to run multiple virtual machines (VMs) on a single physical server. Each VM is completely isolated from the others, providing security through separation. KVM also leverages hardware virtualization features for enhanced performance and security.
+2) KVM Hypervisor: KVM turns the Linux kernel into a hypervisor, allowing you to run multiple virtual machines (VMs) on a single physical server. Each VM is completely isolated from the others, providing security through separation. KVM alqso leverages hardware virtualization features for enhanced performance and security.
 
 3) Linux Guest OS: Each VM runs its own guest OS. The guest OS has its own kernel, system libraries, and applications, and is isolated from the host OS and other VMs. This layer is crucial for maintaining the security and stability of each application environment.
 
