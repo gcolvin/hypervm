@@ -11,7 +11,7 @@ def vmconnect_inet(address, port):
    return sockfd
 
 #  too simple for the wild wild web but we are on a private subnet
-def parse_request(input):
+def http_parse_request(input):
 
    request_line = input.readline()
    if not request_line:
@@ -35,9 +35,22 @@ def parse_request(input):
       'body': body
    }
 
-def write_request(f, request):
+def http_write_request(f, request):
    request_line, method, path, http_version, headers, body = request
       f.write(request['request_line'])
       f.write(request['headers'])
       f.write(request['body'])
+
+# read, process, and write request from stdin to fd
+def http_relay(in, out, script):
+   request = parse_request(in)
+   if request:
+      script = request['headers']['hypercycle']['python']
+      if script:
+         if not eval(script, request):
+            return False
+   write_request(out, request)
+   return True
+
+
 

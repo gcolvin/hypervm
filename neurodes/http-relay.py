@@ -9,19 +9,7 @@
 #
 USAGE = "http-relay <path>|<d.d.d.d:port>]"
 
-import sys
 import http_utils
-
-# read, process, and write request from stdin to fd
-def http_relay(fd, script):
-   request = parse_request(sys.stdin)
-   if request:
-      script = request['headers']['hypercycle']['python']
-      if script:
-         if not eval(script, request):
-            return False
-   write_request(fd, request)
-   return True
 
 try:
    # open socket
@@ -37,11 +25,11 @@ try:
       raise Exception("connect to socket failed")
 
    # loop processing HTTP requests
-   while http_relay(sockfd, script):
+   while http_relay(sys.stdin, sockfd, script):
       os.stdout.write('HTTP/1.1 200 OK\r\n\r\n')
       continue
 
 except Exception as e:
-   os.stdout.write('HTTP/1.1 500 Internal Server Error\r\n\r\n{str(e)}')
+   sys.stdout.write('HTTP/1.1 500 Internal Server Error\r\n\r\n{str(e)}')
    return False
 
