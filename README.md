@@ -50,11 +50,11 @@ would cause the code for a very stupid brain to be copied to the temporary file 
 
 ## HTTP Responses
 
-A _VM_ will, after a successful fork and just prior to executing the program, respond with
+A _VM_ will, after a successful fork, respond with
 ```
    HTTP/1.1 202 Accepted
 ```
-or an error code.  A `202` here only means that the server has successfuly read and preprocessed the message and submitted the contained code for execution, _not_ that the code executed successfully, or at all.
+or an error code.  A `202` here only promises that the server has successfuly read and preprocessed the message and submitted the contained code for execution, _not_ that the code executed successfully, or at all.
 
 ## Virtual Machines
 

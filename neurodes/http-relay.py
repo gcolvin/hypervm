@@ -5,7 +5,7 @@
 
 
 #
-#  VM to loop processing HTTP requests and sending result to requested path
+#  loop processing HTTP requests on stdin and sending result to requested address
 #
 USAGE = "http-relay <path>|<d.d.d.d:port>]"
 
@@ -25,8 +25,8 @@ try:
       raise Exception("connect to socket failed")
 
    # loop processing HTTP requests
-   while http_relay(sys.stdin, sockfd, script):
-      os.stdout.write('HTTP/1.1 200 OK\r\n\r\n')
+   while http_process_request(sys.stdin, sockfd):
+      sys.stdout.write('HTTP/1.1 200 OK\r\n\r\n')
       continue
 
 except Exception as e:

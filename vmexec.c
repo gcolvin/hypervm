@@ -59,7 +59,6 @@ static int parse_header()
       }
 
       // HTTP header
-      // require
       if (i == 0) {
          if (sscanf(line, "%s %[0-9a-zA-Z/._-] HTTP/1.1", Fields.method, Fields.code) != 2)
             return -1;

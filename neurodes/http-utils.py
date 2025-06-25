@@ -35,15 +35,15 @@ def http_parse_request(input):
       'body': body
    }
 
-def http_write_request(f, request):
+def http_write_request(out, request):
    request_line, method, path, http_version, headers, body = request
-      f.write(request['request_line'])
-      f.write(request['headers'])
-      f.write(request['body'])
+      write(out, request['request_line'])
+      write(out, request['headers'])
+      write(out, request['body'])
 
-# read, process, and write request from stdin to fd
-def http_relay(in, out, script):
-   request = parse_request(in)
+# read, process, and write request
+def http_process_request(in, out, script):
+   request = http_parse_request(in)
    if request:
       script = request['headers']['hypercycle']['python']
       if script:

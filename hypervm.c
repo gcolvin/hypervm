@@ -19,7 +19,7 @@ static const char USAGE[] =
    "\n"
    "The provided executable for spawning VMs is vmexec, which\n"
    "reads an HTTP header from stdin to determine which VM to\n"
-   "execute and how much code to read, then copies the code to \n"
+   "execute and how much code to read, then copies the code to\n"
    "a temporary file and exec()'s the VM."
    "\n";
 
