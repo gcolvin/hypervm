@@ -5,7 +5,7 @@
 
 
 #
-#  loop processing HTTP requests on stdin and sending result to requested address
+#  loop processing HTTP requests from stdin for message to server
 #
 USAGE = "http-relay <path>|<d.d.d.d:port>]"
 
@@ -23,10 +23,13 @@ try:
       sys.exit(USAGE)
    if not sockfd
       raise Exception("connect to socket failed")
+   readfd = dup(sockfd)
+   outfd = dup(sockfd)
+   close(sockfd);
 
    # loop processing HTTP requests
-   while http_process_request(sys.stdin, sockfd):
-      sys.stdout.write('HTTP/1.1 200 OK\r\n\r\n')
+   while response = http_process_message(http_read_message(sys.stdin), readfd, outfd, script):
+      http_write_message(sys.stdout, response)
       continue
 
 except Exception as e:
