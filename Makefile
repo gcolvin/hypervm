@@ -40,21 +40,35 @@ hypervm.o: hypervm.c vmutils.h
 vmutils.o: vmutils.c vmutils.h
 	cc $(CFLAGS) -c vmutils.c -o vmutils.o
 
+vmutils: vmutils.o
+ifeq ($(OS), Linux)
+	cc $(CFLAGS) vmutils.o -o vmutils -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
+endif
+ifeq ($(OS), Darwin)
+	cc $(CFLAGS) vmutils.o -o vmutils -L/Library/Frameworks/Python.framework/Versions/3.11/lib -lpython3.11 -ldl
+endif
+
 vmexec: vmexec.o vmutils.o
 ifeq ($(OS), Linux)
 	cc $(CFLAGS) vmexec.o vmutils.o -o vmexec -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
+endif
+ifeq ($(OS), Darwin)
+	cc $(CFLAGS) vmexec.o vmutils.o -o vmexec -L/Library/Frameworks/Python.framework/Versions/3.11/lib -lpython3.11 -ldl
 endif
 
 vmexec.o: vmexec.c vmutils.h
 	cc $(CFLAGS) -c vmexec.c -o vmexec.o
 
+vmclient.o: vmclient.c vmutils.h
+	cc $(CFLAGS) -c vmclient.c -o vmclient.o
+
 vmclient: vmclient.o vmutils.o
 ifeq ($(OS), Linux)
 	cc $(CFLAGS) vmclient.o vmutils.o -o vmclient -L/usr/lib/python3.10/config-3.10-x86_64-linux-gnu -L/usr/lib/x86_64-linux-gnu -lpython3.10 -ldl -lm
 endif
-
-vmclient.o: vmclient.c vmutils.h
-	cc $(CFLAGS) -c vmclient.c -o vmclient.o
+ifeq ($(OS), Darwin)
+	cc $(CFLAGS) vmclient.o vmutils.o -o vmclient -L/Library/Frameworks/Python.framework/Versions/3.11/lib -lpython3.11 -ldl
+endif
 
 hyper-python: hyper-python.o vmutils.o
 ifeq ($(OS), Linux)

@@ -10,11 +10,17 @@ def vmconnect_inet(address, port):
    sockfd.connect((address, port))
    return sockfd
 
-#  too simple for the wild wild web but we are on a private subnet
+def vmaccept_inet(address, ):
+   sockfd = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+   sockfd.connect((address, port))
+   return sockfd
+
+# too simple for the wild wild web but we are on a private subnet
+# can switch to more heavy-duty classes if needed
 def http_read_message(input):
 
-   message_line = input.readline()
-   if not message_line:
+   method = input.readline()
+   if not method:
       return None
 
    headers = {}
@@ -26,28 +32,17 @@ def http_read_message(input):
          break
       key, value = line.split(':', 1)
       headers[key.strip().lower()] = value.strip()
-
    body = input.read(headers['content-length'])
 
    return {
-      'message_line': message_line,
+      'method': method,
       'headers': headers,
       'body': body
    }
 
 def http_write_message(out, message):
-   out.write( message['message_line'])
-   out.write message['headers'])
-   out.write message['body'])
-
-# process request, write to server and read response
-def http_process_message(request, writefd, readfd, script):
-   script = request['headers']['hypercycle']['python']
-   if script:
-      if not request = eval(script, request):
-         return None
-   http_write_message(writefd, request)
-   return http_read_message(readfd)
-
+   out.write(message['method'])
+   out.write(message['headers'])
+   out.write(message['body'])
 
 

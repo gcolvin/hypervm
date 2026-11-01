@@ -102,7 +102,7 @@ int read_line(int fd, int max, char buffer[max])
 }
 
 // bind socket to local address and return descriptor
-static int bind_local(const char* pathname)
+int bind_local(const char* pathname)
 {
    // use local sockets -- this works only on same machine
    int sockfd;
@@ -133,7 +133,7 @@ static int bind_local(const char* pathname)
 }
 
 // bind socket to internet address and return descriptor
-static int bind_inet(const char* address, int port)
+int bind_inet(const char* address, int port)
 {
    // use internet sockets
    int sockfd;
@@ -155,12 +155,16 @@ static int bind_inet(const char* address, int port)
 }
 
 
+////////////////////////
+//
+// smoke tests
 
 #if 0
 int main() {
    append_file(STDIN_FILENO, STDOUT_FILENO, -1);
 }
 #endif
+
 #if 0
 int main() {
    char buffer[BUF_SIZ];

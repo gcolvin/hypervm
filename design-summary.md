@@ -1,4 +1,4 @@
-aThis document presents a comprehensive security architecture that incorporates eight distinct layers to protect sensitive data and applications. The layers, which include the Linux Host OS, KVM Hypervisor, Linux Guest OS, Docker, NsJail, Gramine, SGX, and Application, work together to provide a robust and multi-layered security solution. Each layer provides a unique set of security mechanisms and controls, including isolation, encryption, and access control, to ensure the confidentiality, integrity, and availability of sensitive data and applications.
+This document presents a comprehensive security architecture that incorporates eight distinct layers to protect sensitive data and applications. The layers, which include the Linux Host OS, KVM Hypervisor, Linux Guest OS, Docker, NsJail, Gramine, SGX, and Application, work together to provide a robust and multi-layered security solution. Each layer provides a unique set of security mechanisms and controls, including isolation, encryption, and access control, to ensure the confidentiality, integrity, and availability of sensitive data and applications.
 
 1. Linux Host OS
 

@@ -20,6 +20,8 @@
 #include <stdbool.h>
 #include <string.h>
 #include <strings.h>
+#include <ctype.h>
+
 
 // very simple tracing and error reporting
 //
@@ -27,15 +29,15 @@
    #define OK(msg)   {}
    #define WARN(msg) {}
 #else
-   #define OK(msg)    fprintf(stderr, "%d:%s:%d\t OK  \"%s\"\n", \
+   #define OK(msg)    fprintf(stderr, "%d:%s:%d\t OK   \"%s\"\n", \
                               getpid(), __FILE__, __LINE__, msg), fflush(stderr))
    #define WARN(msg) (fprintf(stderr, "%d:%s:%d\t WARN \"%s\" %d=\"%s\"\n", \
                               getpid(), __FILE__, __LINE__, msg, \
-                              errno, strerror(errno), fflush(stderr)))
+                              errno, strerror(errno)), fflush(stderr))
 #endif
 #define ERR(msg)     (fprintf(stderr, "%d:%s:%d\t ERR  \"%s\" %d=\"%s\"\n", \
-                              getpid(), __FILE__, __LINE__, \
-                              msg, errno, strerror(errno)), fflush(stderr))
+                              getpid(), __FILE__, __LINE__, msg, \
+                              errno, strerror(errno)), fflush(stderr), \
                       exit(EXIT_FAILURE))
 #define HTTP(msg)    (fprintf(stdout, "HTTP/1.1 %s\n", msg), fflush(stdout))
 
@@ -48,8 +50,7 @@ int read_line(int fd, int siz, char buf[siz]);
 int bind_local(const char* pathname);
 
 // bind socket to internet address and return descriptor
-int bind_inet(const char* address, int port)
-
+int bind_inet(const char* address, int port);
 
 #ifdef PIPE_BUF
    #define BUF_SIZ PIPE_BUF

@@ -73,7 +73,7 @@ static int parse_header()
 
          // use last duplicate, skip fileds we don't use
          char field[MAX_LINE];
-         if (sscanf(line, "%s %s}", field, Fields.hypercycle) == 2) {
+         if (sscanf(line, "%s %s}", field, Fields.hyper) == 2) {
             if (strcasecmp(field,"hypercycle:") == 0)
                continue;
          }
@@ -82,7 +82,7 @@ static int parse_header()
                continue;
             Fields.vm[0] = 0;
          }
-         if (sscanf(line, "%s %[0-9-]", field, Fields.length) = 2) {
+         if (sscanf(line, "%s %[0-9-]", field, Fields.length) == 2) {
             if (strcasecmp(field,"content-length:") == 0)
                continue;
             Fields.length[0] = 0;
