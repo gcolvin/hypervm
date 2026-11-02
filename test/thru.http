@@ -1,0 +1,8 @@
+POST thru.py HTTP/1.1
+content-type: application/hyper-python
+content-length: 96
+
+import sys
+for line in sys.stdin:
+    sys.stdout.write(line.upper())
+sys.stdout.write("done\n")

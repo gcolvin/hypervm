@@ -1,43 +1,22 @@
+// hyper-python: a VM that runs a Python source file with the system python3.
+//
+//    hyper-python <code-file> [args...]
+//
+// vmexec invokes it with the client's socket as stdin/stdout, so the
+// program's input() and print() talk to the client.  Everything after the
+// code file (e.g. --hyper <json>) is passed through in sys.argv.
+//
+// A real deployment would want to restrict the interpreter (no network,
+// no filesystem, time and memory limits) before exec'ing it; this one
+// relies on whatever sandbox hypervm itself runs inside.
 #include "vmutils.h"
-#include <spawn.h>
-#include <sys/wait.h>
 
-extern char **environ;
-
-static void run_child(char *argv[])
-{
-   OK("run_child");
-   OK(argv[0]);
-
-   // become VM process to exec code
-   OK(argv[0]);
-   umask(S_IRWXU);
-   execv(argv[0], argv);
-
-   // successful exec cannot return
-   ERR(argv[0]);
-
-}
-
-int hyper_python(char** argv)
-{
-   OK("hyper_python");
-   OK(argv[1]);
-
-   // use pylint to check code first
-//   char *argv_pylint[] = {"pylint", argv[1], NULL};
-//   run_child(argv_pylint);
-
-   // use python3 to run the python code
-   argv[0] ="python3";
-   run_child(argv);
-
-   return EXIT_SUCCESS;
-}
-
-int main(int argc, char **argv)
+int main(int argc, char** argv)
 {
    if (argc < 2)
-      ERR("hyper_python <python code> [<hyper header>] <other args>]");
-   return hyper_python(argv);
+      ERR("usage: hyper-python <code-file> [args...]");
+   OK(argv[1]);
+   argv[0] = "python3";
+   execvp("python3", argv);
+   ERR("python3");       // exec does not return on success
 }

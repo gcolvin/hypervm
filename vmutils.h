@@ -21,6 +21,7 @@
 #include <string.h>
 #include <strings.h>
 #include <ctype.h>
+#include <limits.h>
 
 
 // very simple tracing and error reporting
@@ -29,7 +30,7 @@
    #define OK(msg)   {}
    #define WARN(msg) {}
 #else
-   #define OK(msg)    fprintf(stderr, "%d:%s:%d\t OK   \"%s\"\n", \
+   #define OK(msg)   (fprintf(stderr, "%d:%s:%d\t OK   \"%s\"\n", \
                               getpid(), __FILE__, __LINE__, msg), fflush(stderr))
    #define WARN(msg) (fprintf(stderr, "%d:%s:%d\t WARN \"%s\" %d=\"%s\"\n", \
                               getpid(), __FILE__, __LINE__, msg, \

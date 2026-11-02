@@ -1,100 +1,95 @@
-# The _HyperVM_
+# hypervm — an inetd for code
 
-A _HyperVM_ is not a _VM_.  It is a server of _VMs_.
+`hypervm` accepts a connection, reads one HTTP-style request whose body is
+source code, and runs that code in a child process with the connection as
+its standard input and output.  It is to code what `inetd` is to daemons.
 
-A _HyperVM_ receives a message with embedded code from a client and spawns a _VM_ to execute the code. _VMs_ for different languages and purposes are easy to support -- we are beginning with Python and Rust.
+It is small on purpose: about 600 lines of C99 with no dependencies beyond
+POSIX, `python3` for the Python VM, and `rustc` for the Rust VM.
 
-The execution of a _VM_ is intended to be (reasonably) secure when embedded in a libOS, lifted into a trusted execution environment, and run on a hypervisor.  We will begin with the Gramine libOS, SGX enclaves, and the KVM hypervisor, typically delivered as a Docker.
+    client ──socket──▶ hypervm ──fork/exec──▶ vmexec ──fork/exec──▶ hyper-<vm> <code-file>
+                        accept loop            parse request,         e.g. python3 code.py
+                                               stage code file        with the socket as stdio
 
-To simplify a little, a _HyperVM_:
-* Loops listening for connection requests.
-* Accepts connections from clients on a socket.
-* Creates a child process to handle each connection to a _VM_.
+## Build and test
 
-A child process:
-* Maps its connected socket to `stdio` such that
-  * reading from `stdin` receives data from the socket and
-  * writing to `stdout` sends data to the socket.
-* Reads the headers of the first message -- an `HTTP POST`.
-* Prepares the message content -- the source code for a program -- for execution.
-* Writes an `HTTP Accepted` response or an error message to the client.
-* Becomes the _VM_ process specified by the `Content-Type` header, executing the code specified by the message content.
+    make              # release
+    make DEBUG=1      # with tracing on stderr
+    make test         # runs test/smoke.sh; needs python3, uses rustc if present
 
-## HTTP Requests
+Builds on Linux and macOS with any C99 compiler.
 
-To begin a session, a _HyperVM client_ sends a message to the _HyperVM_ on a connected socket:  an `HTTP 'POST', 'PUT', or 'GET'.  For example,
-```
-   POST /brain/trust/stupid HTTP/1.1
-   content-type: multipart/mixed
+## Run
 
+    hypervm <address> <vmexec> <vmdir> [<codedir>]
 
-   --Hypercycle81Xy4j3HG0FPJt1S0XluqwOvTFFA5q17tQJaXIwnn2b
-   content-type: application/json
+    hypervm /tmp/hypervm.sock ./vmexec . /tmp/hypervm-code     # local socket
+    hypervm 127.0.0.1:6666    ./vmexec .                        # TCP
 
+- `<address>` is a path (Unix socket) or `host:port` (TCP).
+- `<vmexec>` is the per-connection handler; everything after it is passed to it.
+- `<vmdir>` holds the VM executables, named `hyper-<name>`.  `.` works after `make`.
+- `<codedir>` is where PUT code is stored and POST code is staged
+  (default `/tmp/hypervm-code`, created if missing).
 
-   {
-      "from" : "xxx"
-      "to" : "yyy"
+Then, from another shell:
 
-   }
-   --Hypercycle81Xy4j3HG0FPJt1S0XluqwOvTFFA5q17tQJaXIwnn2b
-   Content-Type: application/hyper-rust
+    ./vmclient /tmp/hypervm.sock test/hello.http < /dev/null
+    printf 'abc\n' | ./vmclient /tmp/hypervm.sock test/thru.http
 
-   fn main() {
-      println!("Am I stupid?");
-   }
+`vmclient` sends a request file, streams its own stdin to the running code,
+and streams the code's output to stdout.  Any socket client works; see
+test/smoke.sh for a five-line Python one.
 
+## Protocol
 
-```
-would cause the code for a very stupid brain to be copied to the temporary file `/brain/trust/stupid.rs` and executed by _Hypercycle's_ `hyper-rust` VM.
+See [PROTOCOL.md](PROTOCOL.md).  Briefly:
 
-## HTTP Responses
+    POST hello.py HTTP/1.1
+    content-type: application/hyper-python
+    content-length: 22
+    hypercycle: {"src": "you", "dst": "hello.py"}
 
-A _VM_ will, after a successful fork, respond with
-```
-   HTTP/1.1 202 Accepted
-```
-or an error code.  A `202` here only promises that the server has successfuly read and preprocessed the message and submitted the contained code for execution, _not_ that the code executed successfully, or at all.
+    print("Hello World!")
 
-## Virtual Machines
+`POST` runs the body now, `PUT` stores it under `<codedir>`, `GET` runs
+what was stored.  The response is `HTTP/1.1 202 Accepted` followed directly
+by the program's output, or a 4xx/5xx status line.
 
-A _VM_ executes the temporary source code file passed as its first argument and unlinks that file when it is done. A _VM_ may, e.g. pass the program to a Python interpreter, or compile a Rust program to native machine code and run that.
+## Adding a VM
 
-A _VM_ can link in any libraries it wants to expose to the source code, can preprocess the code before passing it to an interpreter or compiler, and can post-process the output of its execution.  E.g. we may want to validate that Python source code correctly uses a safe subset of the language, or to link open-source C libraries for cryptographic operations to a Rust program.
+A VM is any executable `hyper-<name>` in `<vmdir>` that takes a code file
+as its first argument and runs it with stdin/stdout left alone.  Extra
+arguments (`--hyper <json>`) follow the file.  `hyper-python.c` is twenty
+lines; `hyper-rust.c` shows a compile-then-run VM.
 
-When the _VM_ starts, the socket that connected the client to the _HyperVM_ remains open, connected to the _VM_ and mapped to `stdio`. It will remain connected until the client or _VM_ closes the socket or halts. Possible uses of the socket by a _VM_ include the following:
- * Receive and respond to further messages on the socket.  E.g. for communicating with the node manager, or via the node manager with other nodes.
- * Write results to `stdout` for so long as there is data to read and process on `stdin`, then halt.  E.g. for preprocessing or postprocessing data on the wire.
- * Any other protocol that can be implemented on sockets.
+## Status
 
-# Building and Testing
+Working and tested: the server, `vmexec`, `vmclient`, the Python VM, the
+Rust VM (process logic; run `make test` with `rustc` installed to see it
+end to end), and the smoke test.
 
-## Building for Linux
+Not done, in rough order of what a next engineer would want:
 
-Run `make` (non-debug) or `make DEBUG=1` (debug) in this directory.
+1. **Resource limits.**  Nothing bounds a VM's CPU, memory, run time, file
+   or network use.  `setrlimit` in `vmexec` before exec, plus a timeout,
+   is the obvious first step; a real deployment needs a sandbox around
+   the whole server (containers, Gramine/SGX, or whatever is current).
+2. **Authentication and accounting.**  The `hypercycle` header is passed
+   through unexamined.  Who may run code, and who pays, were to be the
+   node manager's job (see NOTES.md).
+3. **Concurrency.**  One process per connection, no limit on how many.
+4. **HTTP.**  Only enough of it to be convenient: request line, a few
+   headers, `content-length`.  No chunked encoding, no keep-alive, no
+   response headers.  Deliberate; replacing the framing was always on
+   the table.
+5. **Gramine/SGX.**  The `SGX=` Makefile targets and manifest are carried
+   over from the original project and have not been exercised since the
+   rewrite.
 
-## Building for SGX
+## History
 
-Run `make SGX=0` or `make SGX=1 DEBUG=1`in this directory.
-
-## Testing Hello World
-
-First, run a hypervm server in a shell. E.g.
-
-### Without Gramine:
-```
-   hypervm vmpython 0.0.0.0 6666
-```
-### With Gramine:
-```
-   gramine-direct hypervm vmpython 0.0.0.0 6666
-```
-### With Gramine and SGX:
-```
-   gramine-direct hypervm vmpython 0.0.0.0 6666
-   gramine-sgx hypervm vmpython 0.0.0.0 6666
-```
-Then, in another shell, send a request for computation to the server. E.g.
-```
-   ./vmclient 0.0.0.0 6666 < test/hello.py
-```
+This was the "VM" component of HyperCycle's node software, extracted from
+`hypercycle-development/VM` (its history is in this repo's log).  NOTES.md
+explains what it was meant to grow into and why it stopped.  Material
+that isn't part of the working program is in `archive/`.

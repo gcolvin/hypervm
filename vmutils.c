@@ -81,9 +81,9 @@ int read_line(int fd, int max, char buffer[max])
    int i = 0, c = 0;
    memset(buffer, 0, max);
    for (;; ++i) {
-      if (i == max) {            // buffer overflow
+      if (i == max - 1) {        // buffer overflow, leave room for terminator
          memset(buffer, 0, max);
-         ERR("buffer overflow");
+         WARN("buffer overflow");
          return -1;
       }
       c = read_char(fd);

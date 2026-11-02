@@ -1,0 +1,6 @@
+POST hello.py HTTP/1.1
+content-type: application/hyper-python
+content-length: 22
+hypercycle: {"src": "you", "dst": "hello.py"}
+
+print("Hello World!")

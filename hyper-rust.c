@@ -1,65 +1,55 @@
+// hyper-rust: a VM that compiles a Rust source file with rustc and runs it.
+//
+//    hyper-rust <code-file> [args...]
+//
+// The compiled binary is written to a temporary file that is removed when
+// hyper-rust exits.  rustc's diagnostics go to stderr (the server log), not
+// to the client.  Extra arguments are passed to the compiled program.
 #include "vmutils.h"
-#include <spawn.h>
-#include <sys/wait.h>
 
-extern char **environ;
+// run a child to completion and return its exit status, or -1
+static int run(const char* exe, char* const argv[])
+{
+   pid_t pid = fork();
+   if (pid < 0)
+      ERR("fork");
+   if (pid == 0) {
+      execvp(exe, argv);
+      ERR(exe);
+   }
+   int status = 0;
+   while (waitpid(pid, &status, 0) == -1)
+      if (errno != EINTR)
+         ERR("waitpid");
+   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
 
-int run_rust(const char* rust_file) {
+int main(int argc, char** argv)
+{
+   if (argc < 2)
+      ERR("usage: hyper-rust <code-file> [args...]");
+   const char* src = argv[1];
+   OK(src);
 
-   // open the input file and unlink so it will be gone when the process is
-   int in_fd = open(rust_file, O_RDONLY);
-   unlink(rust_file);
-
-   // create the compiler output file and unlink so it will be gone when process is
-   char rustc_out[] = { "/tmp/hyper-rust-XXXXXX" };
-   int out_fd = mkstemp(rustc_out);
-   if (out_fd < 0) {
+   // temporary path for the compiled program
+   char bin[] = "/tmp/hyper-rust-XXXXXX";
+   int fd = mkstemp(bin);
+   if (fd == -1)
       ERR("mkstemp");
-   }
-   unlink(rustc_out);
+   close(fd);
 
-   // spawn child to compile input rust file to executable binary output
-   char *argv_rustc[] = {"rustc", rust_file, "-o", rustc_out, NULL};
-   pid_t pid;
-   int err, status;
-   err = posix_spawn(&pid, "rustc", NULL, NULL, argv_rustc, environ);
-
-   // wait on child, if any, then close input file
-   if (err == 0)
-      err = waitpid(pid, &status, 0);
-   close(in_fd);
-
-   // error creating child, or child didn't exit(), or exited with failure status
-   if (err == -1 || !WIFEXITED(wstatus) || WEXITSTATUS(status) != 0) {
-      close(out_fd);
-      ERR(rustc_out);
+   // compile; the crate name is fixed because file names like "a-b.rs"
+   // are not valid crate names
+   char* rustc_argv[] = { "rustc", "--crate-name", "hypercode", "-o", bin, (char*)src, NULL };
+   int status = run("rustc", rustc_argv);
+   if (status != 0) {
+      unlink(bin);
+      ERR("rustc");
    }
 
-   // spawn child to run compiled program
-   char *argv_rustc_out[] = {rustc_out, NULL};
-   err = posix_spawn(&pid, rustc_out, NULL, NULL, argv_rustc_out, environ);
-
-   // wait on child, if any, and close temp output file
-   if (err == 0) {
-      err = waitpid(pid, &status, 0);
-   close(out_fd);
-
-   // error creating child, or child didn't exit(), or exited with failure status
-   if (err == -1 || !WIFEXITED(wstatus) || WEXITSTATUS(status) != 0)
-      ERR(rustc_out);
-
-   return EXIT_SUCCESS;
+   // run, passing through any extra arguments
+   argv[1] = bin;
+   status = run(bin, argv + 1);
+   unlink(bin);
+   return status < 0 ? EXIT_FAILURE : status;
 }
-
-int main(int argc, char **argv) {
-   return run_rust(argv[1]);
-}
-/*
-Confession.  Copilot ported much of this from hyper_python to start with.
-
-Then I changed up the naming and error handling conventions. Then I had to
-deal with overlooked error conditions and leaked resources.  It was especially
-clueless about temporary files.  TODO: Copilot defaulted the file descriptors
-for children. This is correct for calls to the compiler output, but not for the
-compiler itsef, which shouldn't use stdio.
-*/

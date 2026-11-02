@@ -20,7 +20,10 @@ static const char USAGE[] =
    "The provided executable for spawning VMs is vmexec, which\n"
    "reads an HTTP header from stdin to determine which VM to\n"
    "execute and how much code to read, then copies the code to\n"
-   "a temporary file and exec()'s the VM."
+   "a file and runs the VM on it.  E.g.\n"
+   "\n"
+   "   hypervm /tmp/hypervm.sock ./vmexec ./vms /tmp/hypervm-code\n"
+   "   hypervm 127.0.0.1:6666   ./vmexec ./vms\n"
    "\n";
 
 void hyper_vm(const char* address, int port, const char* executable, char** args)
@@ -95,7 +98,7 @@ int main (int argc, char **argv)
    char* pp;
    if ((pp = strchr(address, ':'))) {
       *pp++ = 0;
-      port = atoi(++pp);
+      port = atoi(pp);
    }
    hyper_vm(address, port, argv[2], argv+2);
 }
