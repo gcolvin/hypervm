@@ -1,5 +1,2 @@
-extern void hyper_vm(const char* address, int port, const char* program, char **args);
-extern void vm_exec();
-extern int hypvm_python(const char* program);
-extern int hypvm_rust(const char* program);
-extern int vm_post(const char* address, int port);
+// hypervm.c entry point, exposed so it could be driven from another main()
+extern void hyper_vm(const char* address, int port, const char* executable, char** args);
