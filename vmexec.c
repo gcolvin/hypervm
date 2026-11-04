@@ -131,6 +131,13 @@ static void parse_request(void)
       } else if (strcasecmp(key, "content-length") == 0) {
          Req.length = atol(val);
       } else if (strcasecmp(key, "hypercycle") == 0) {
+         // Passed to the VM verbatim, deliberately unvalidated.  It is the
+         // envelope for the surrounding network (sender, destination,
+         // payment, provenance), whose format belongs to whatever owns
+         // authentication -- the node manager, in the original design --
+         // not to this program.  A VM that cares can parse it; see
+         // test/smoke.sh.  Requiring well-formed JSON here would be easy
+         // but would bind vmexec to a format that isn't settled.
          strcpy(Req.hyper, val);
       }
       // other headers are ignored
