@@ -13,3 +13,4 @@ __pycache__/
 .DS_Store
 # BBEdit project is tracked; per-user window state is not
 *.bbprojectd/*.bbprojectsettings
+*.bbprojectd/project.lockfile

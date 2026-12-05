@@ -12,3 +12,5 @@ working inetd-for-code, kept for reference.  Nothing here is built or tested.
   project assumed (host → KVM → guest → Docker → Gramine → SGX → app).
 - `design-summary.md` — an 8-layer expansion of the same list.  Generated
   boilerplate; kept only because it was in the repo.
+- `original-state-2026-11-01.md` — the inventory of the original repos and
+  the HyperCycle/TODA background, as written the day the wrap-up began.
