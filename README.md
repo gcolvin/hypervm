@@ -119,8 +119,9 @@ follows the file.
 - `hyper-python` — the MVP language.  Twenty lines: exec `python3` on the
   file.  Everything about limits lives in `vmexec`, not here.
 - `hyper-rust` — **proof of concept only.**  Compiles with `rustc` and
-  runs the result.  `rustc` itself runs unconfined on client-supplied
-  source, and compile errors are not reported well.  Kept as a sketch of
+  runs the result.  `rustc` runs under the same limits as the program,
+  which it will often exceed (the smoke test reports this rather than
+  failing), and compile errors are not reported well.  Kept as a sketch of
   how a compile-then-run VM fits; see the comment at the top of the file.
 
 Follow-on languages are hard to predict.  Python is where AI components
