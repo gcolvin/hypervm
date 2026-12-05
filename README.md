@@ -1,95 +1,157 @@
 # hypervm — an inetd for code
 
 `hypervm` accepts a connection, reads one HTTP-style request whose body is
-source code, and runs that code in a child process with the connection as
-its standard input and output.  It is to code what `inetd` is to daemons.
+source code, runs that code in a confined child process, and replies with
+its output and exit status.  It is to code what `inetd` is to daemons: the
+smallest thing that lets a program on one machine ship a program to another
+and get the result back.
 
-It is small on purpose: about 600 lines of C99 with no dependencies beyond
-POSIX, `python3` for the Python VM, and `rustc` for the Rust VM.
+It is meant to sit behind an agent framework: the framework decides what
+code to run and who may run it; the node runs it within limits and reports
+what happened.
 
-    client ──socket──▶ hypervm ──fork/exec──▶ vmexec ──fork/exec──▶ hyper-<vm> <code-file>
-                        accept loop            parse request,         e.g. python3 code.py
-                                               stage code file        with the socket as stdio
+    agent ──socket──▶ hypervm ──fork/exec──▶ vmexec ──fork/exec──▶ hyper-<vm> <code-file>
+                       accept loop,            parse, stage code,       e.g. python3 code.py
+                       connection cap          setrlimit, timeout,      as an unprivileged user
+                                               capture, JSON reply
 
-## Build and test
+About 900 lines of C99 with no dependencies beyond POSIX; `python3` for the
+Python VM.  A 200-line Python client.  Builds on Linux and macOS.
 
-    make              # release
-    make DEBUG=1      # with tracing on stderr
-    make test         # runs test/smoke.sh; needs python3, uses rustc if present
+## Quick start
 
-Builds on Linux and macOS with any C99 compiler.
+    make test                                   # build and run the smoke test
 
-## Run
+    ./hypervm /tmp/hypervm.sock ./vmexec . &    # a node on a local socket
+    python3 client/hypervm.py /tmp/hypervm.sock 'print("hello")'
+    python3 sample/agent.py /tmp/hypervm.sock   # an agent loop against it
 
-    hypervm <address> <vmexec> <vmdir> [<codedir>]
+Or as a container (see `sample/Dockerfile`):
 
-    hypervm /tmp/hypervm.sock ./vmexec . /tmp/hypervm-code     # local socket
-    hypervm 127.0.0.1:6666    ./vmexec .                        # TCP
+    docker build -t hypervm -f sample/Dockerfile .
+    docker run --rm -p 6666:6666 hypervm
+    python3 sample/agent.py 127.0.0.1:6666
 
-- `<address>` is a path (Unix socket) or `host:port` (TCP).
-- `<vmexec>` is the per-connection handler; everything after it is passed to it.
-- `<vmdir>` holds the VM executables, named `hyper-<name>`.  `.` works after `make`.
-- `<codedir>` is where PUT code is stored and POST code is staged
-  (default `/tmp/hypervm-code`, created if missing).
+## Using it from Python
 
-Then, from another shell:
+```python
+from hypervm import HyperVM                     # client/hypervm.py
 
-    ./vmclient /tmp/hypervm.sock test/hello.http < /dev/null
-    printf 'abc\n' | ./vmclient /tmp/hypervm.sock test/thru.http
+vm = HyperVM("/tmp/hypervm.sock")               # or ("host", 6666)
+r = vm.run("import sys; print(sys.stdin.read().upper())", stdin="hi\n")
+r.ok, r.exit, r.stdout, r.stderr, r.timed_out   # True, 0, "HI\n", "", False
+```
 
-`vmclient` sends a request file, streams its own stdin to the running code,
-and streams the code's output to stdout.  Any socket client works; see
-test/smoke.sh for a five-line Python one.
+`run` sends code and stdin, waits, and returns a `Result`.  `put`/`get`
+store code on the node and run it later.  `stream` yields output as it
+arrives with the socket as the program's stdio, for interactive use.
+
+## Running a node
+
+    hypervm [-n MAX] ADDRESS vmexec [OPTIONS] VMDIR [CODEDIR]
+
+| Flag (where)   | Default | Meaning |
+|----------------|---------|---------|
+| `-n` (hypervm) | 64      | Connections handled at once; more get `503`. |
+| `-t` (vmexec)  | 30 s    | Wall-clock limit per program, then SIGKILL. |
+| `-c` (vmexec)  | 10 s    | CPU-time limit (`RLIMIT_CPU`). |
+| `-m` (vmexec)  | 512 MB  | Address-space limit (`RLIMIT_AS`; not applied on macOS). |
+| `-f` (vmexec)  | 16 MB   | Largest file the program may write. |
+| `-p` (vmexec)  | 32      | Processes the program's user may have (fork bombs). |
+| `-o` (vmexec)  | 1 MB    | Most stdout/stderr returned; beyond it `truncated` is set. |
+| `-r` (vmexec)  | 10 s    | Time a client has to finish sending its request (`408`). |
+| `-u` (vmexec)  | nobody  | User to run programs as, when `hypervm` is started as root. |
+
+`ADDRESS` is a Unix socket path or `host:port`.  `VMDIR` holds the VM
+executables, named `hyper-<name>` (`.` works after `make`).  `CODEDIR` is
+where stored and temporary code lives (default `/tmp/hypervm-code`).
+
+The container in `sample/` is the recommended shape: `hypervm` starts as
+root solely so each program can be dropped to `nobody`, and the container
+is the outer sandbox (add `--network none` to deny the programs network).
 
 ## Protocol
 
-See [PROTOCOL.md](PROTOCOL.md).  Briefly:
+[PROTOCOL.md](PROTOCOL.md) has the whole thing.  The short version:
 
-    POST hello.py HTTP/1.1
+    POST code.py HTTP/1.1
     content-type: application/hyper-python
-    content-length: 22
-    hypercycle: {"src": "you", "dst": "hello.py"}
+    content-length: 36
+    stdin-length: 3
+    hypercycle: {"agent": "x"}
 
-    print("Hello World!")
+    import sys; print(sys.stdin.read())hi
 
-`POST` runs the body now, `PUT` stores it under `<codedir>`, `GET` runs
-what was stored.  The response is `HTTP/1.1 202 Accepted` followed directly
-by the program's output, or a 4xx/5xx status line.
+    HTTP/1.1 200 OK
+    content-type: application/json
+    content-length: 101
 
-## Adding a VM
+    {"exit": 0, "signal": 0, "timed_out": false, "stdout": "hi\n", "stderr": "", "truncated": false}
 
-A VM is any executable `hyper-<name>` in `<vmdir>` that takes a code file
-as its first argument and runs it with stdin/stdout left alone.  Extra
-arguments (`--hyper <json>`) follow the file.  `hyper-python.c` is twenty
-lines; `hyper-rust.c` shows a compile-then-run VM.
+`POST` runs the body now, `PUT` stores it, `GET` runs what was stored.
+`accept: text/plain` asks for the original streaming mode instead of JSON.
+`curl` works: `curl --data-binary @prog.py -H 'content-type: application/hyper-python' http://127.0.0.1:6666/prog.py`.
+
+## Security boundary
+
+What the node enforces: per-program CPU, memory, file-size, process and
+wall-clock limits; an unprivileged uid; code and VM names confined to
+their directories; a cap on concurrent programs; a cap on returned output;
+timeouts on slow clients.
+
+What it does not: **authentication, authorization, or accounting.**  Anyone
+who can reach the socket can run code.  That is the framework's job — put
+the node on a private network or Unix socket and let the framework decide
+who gets to send what.  The `hypercycle` header is carried through to the
+program untouched for exactly that purpose: it's the framework's envelope.
+
+Nor does it isolate programs from each other beyond the uid: they share
+the container's filesystem and, unless you deny it, its network.  For
+hostile multi-tenant use, run one node per tenant or wrap it in gVisor,
+Firecracker, or whatever is current.
+
+## VMs
+
+A VM is any executable `hyper-<name>` in `VMDIR` that takes a code file as
+its first argument and runs it with stdio left alone.  `--hyper <json>`
+follows the file.
+
+- `hyper-python` — the MVP language.  Twenty lines: exec `python3` on the
+  file.  Everything about limits lives in `vmexec`, not here.
+- `hyper-rust` — **proof of concept only.**  Compiles with `rustc` and
+  runs the result.  `rustc` itself runs unconfined on client-supplied
+  source, and compile errors are not reported well.  Kept as a sketch of
+  how a compile-then-run VM fits; see the comment at the top of the file.
+
+Follow-on languages are hard to predict.  Python is where AI components
+live today; Rust is the natural fit for high-stakes, high-performance
+work once the compile step is sandboxed; and a deliberately restricted,
+sandboxed language for truly portable code is the direction this would go
+if the larger project (NOTES.md) came back.
 
 ## Status
 
-Working and tested: the server, `vmexec`, `vmclient`, the Python VM, the
-Rust VM (process logic; run `make test` with `rustc` installed to see it
-end to end), and the smoke test.
+MVP: a small team could run this behind an agent framework and let models
+ship code to it.  Tested on Linux and macOS, both build modes, 26 smoke
+cases.  The Docker image in `sample/` has not yet been built on this
+machine's side — report what happens.
 
-Not done, in rough order of what a next engineer would want:
+Known gaps, in the order someone would hit them:
 
-1. **Resource limits.**  Nothing bounds a VM's CPU, memory, run time, file
-   or network use.  `setrlimit` in `vmexec` before exec, plus a timeout,
-   is the obvious first step; a real deployment needs a sandbox around
-   the whole server (containers, Gramine/SGX, or whatever is current).
-2. **Authentication and accounting.**  The `hypercycle` header is passed
-   through unexamined.  Who may run code, and who pays, were to be the
-   node manager's job (see NOTES.md).
-3. **Concurrency.**  One process per connection, no limit on how many.
-4. **HTTP.**  Only enough of it to be convenient: request line, a few
-   headers, `content-length`.  No chunked encoding, no keep-alive, no
-   response headers.  Deliberate; replacing the framing was always on
-   the table.
-5. **Gramine/SGX.**  The `SGX=` Makefile targets and manifest are carried
-   over from the original project and have not been exercised since the
-   rewrite.
+1. `RLIMIT_AS` is skipped on macOS (it breaks dyld); rely on CPU and
+   wall-clock limits there, or run the Linux container.
+2. No per-request limit overrides: limits are node policy set on the
+   command line.  Letting the `hypercycle` header request smaller limits
+   would be a reasonable next step.
+3. Output is buffered to the end in JSON mode; use streaming mode for
+   long-running programs you want to watch.
+4. One process per connection.  Fine to a few hundred concurrent programs;
+   not a design for thousands.
+5. The Gramine/SGX targets in the Makefile are carried over and untested.
 
 ## History
 
 This was the "VM" component of HyperCycle's node software, extracted from
-`hypercycle-development/VM` (its history is in this repo's log).  NOTES.md
-explains what it was meant to grow into and why it stopped.  Material
-that isn't part of the working program is in `archive/`.
+`hypercycle-development/VM` (its history is in this repo's log) and
+finished as a standalone tool.  NOTES.md explains what it was meant to
+grow into and why it stopped; `archive/` holds material from that time.

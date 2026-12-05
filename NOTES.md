@@ -31,9 +31,36 @@ was narrower and had two parts:
 Part 2 needed decisions that only the network's designers could make
 (address space, packet format, resource accounting, composition
 semantics) and the network was never specified, so the runtime for it
-could not be either.  Part 1 was always buildable alone, and the wrap-up
-in 2026 made it build, run, and test cleanly so that this is a real
-starting point rather than a pile of half-finished branches.
+could not be either.  Part 1 was always buildable alone.  The wrap-up in
+November 2026 made it build, run, and test cleanly; the MVP work in
+December added what a node needs to be pointed at by an agent framework:
+limits, timeouts, a JSON result, a connection cap, a Python client and a
+sample agent loop (README "Security boundary" and "Status").
+
+## Languages
+
+Python is the MVP language because that is where AI components live.
+Follow-on languages are hard to predict, but two directions are clear:
+
+- **Rust** for high-stakes, high-performance work.  `hyper-rust` is a
+  proof of concept and stays one until the compile step is sandboxed:
+  `rustc` on hostile source can run build scripts and proc macros.
+- **A carefully restricted, sandboxed language for truly portable code.**
+  This is the TODA-file-as-packet idea from part 2 in its smallest form:
+  code that any node can run with no trust in the sender beyond the
+  packet's own provenance.  Nothing has been built; a WASM runtime with a
+  minimal import set is the obvious first experiment.
+
+Adding a language is adding one `hyper-<name>` executable; `vmexec` does
+not care what it is.
+
+## From here to a node manager
+
+`client/hypervm.py` is the piece a node-manager rewrite would import.  The
+old node manager (below) owned authentication, balances and routing and
+was going to hand code to the VM; with the client module, that hand-off is
+`HyperVM(...).run(code, stdin, hypercycle=envelope)` and a `Result` back.
+The `hypercycle` header is where the manager's envelope rides.
 
 ## The other half: node-manager
 
@@ -68,10 +95,12 @@ runtimes, every cloud's function service).  Pick whichever is current
 and wrap the whole server in it; the Gramine/SGX targets in the Makefile
 are left in but unexercised.
 
-What the server itself does: VM names and code paths are confined
-(`PROTOCOL.md`), code files are mode 0600, and the per-connection
-process waits for and cleans up after the VM.  What it doesn't do:
-limit anything.  See README "Status".
+What the server itself does now: confines VM names and code paths,
+limits each program's CPU, memory, files, processes and wall-clock time,
+runs it as an unprivileged user, caps concurrent programs and returned
+output, and times out slow clients.  What it doesn't do: authenticate
+anyone, or isolate programs from each other beyond a uid.  README
+"Security boundary" says where that line is and why.
 
 ## Why the HTTP framing
 
