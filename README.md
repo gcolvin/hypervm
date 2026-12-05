@@ -21,6 +21,7 @@ Python VM.  A 200-line Python client.  Builds on Linux and macOS.
 ## Quick start
 
     make test                                   # build and run the smoke test
+    make test-agent                             # model-in-the-loop test (needs a model; see below)
 
     ./hypervm /tmp/hypervm.sock ./vmexec . &    # a node on a local socket
     python3 client/hypervm.py /tmp/hypervm.sock 'print("hello")'
@@ -142,8 +143,14 @@ if the larger project (NOTES.md) came back.
 ## Status
 
 MVP: a small team could run this behind an agent framework and let models
-ship code to it.  Tested on Linux and macOS, both build modes, 26 smoke
-cases.  The Docker image in `sample/` has not yet been built on this
+ship code to it.  Tested on Linux and macOS, both build modes, 26
+deterministic smoke cases, plus `make test-agent`: a real model writes
+programs for five tasks with known answers, the node runs them, and the
+test checks the answers, that the retry loop fired on at least one, and
+that a runaway program was stopped by the node's limits.  Run it with a
+local model (`OPENAI_BASE_URL=http://localhost:11434/v1
+OPENAI_MODEL=qwen2.5-coder:7b`) or an Anthropic key; it skips without
+one.  The Docker image in `sample/` has not yet been built on this
 machine's side — report what happens.
 
 Known gaps, in the order someone would hit them:
