@@ -5,6 +5,14 @@
 // The compiled binary is written to a temporary file that is removed when
 // hyper-rust exits.  rustc's diagnostics go to stderr (the server log), not
 // to the client.  Extra arguments are passed to the compiled program.
+//
+// PROOF OF CONCEPT, DRAFT ONLY.  The only exercise it has had is the one
+// hello-world case in test/smoke.sh.  Nothing limits what the compiled
+// program can do, rustc itself runs unsandboxed on client-supplied source
+// (build scripts, proc macros), compile errors give the client no feedback,
+// and there is no timeout.  Treat it as a sketch of how a compile-then-run
+// VM fits the hyper-<vm> contract, not as something to deploy.
+
 #include "vmutils.h"
 
 // run a child to completion and return its exit status, or -1
