@@ -11,4 +11,5 @@ hyper-rust
 __pycache__/
 .idea/
 .DS_Store
-*.bbprojectd/
+# BBEdit project is tracked; per-user window state is not
+*.bbprojectd/*.bbprojectsettings
