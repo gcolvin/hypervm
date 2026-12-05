@@ -60,8 +60,8 @@ Follow-on languages are hard to predict, but two directions are clear:
 - **A carefully restricted, sandboxed language for truly portable code.**
   This is the TODA-file-as-packet idea from part 2 in its smallest form:
   code that any node can run with no trust in the sender beyond the
-  packet's own provenance.  Nothing has been built; a WASM runtime with a
-  minimal import set is the obvious first experiment.
+  packet's own provenance.  Nothing has been built; two candidates are
+  weighed under "On the portable language" below.
 
 Adding a language is adding one `hyper-<name>` executable; `vmexec` does
 not care what it is.
@@ -135,3 +135,63 @@ a placeholder for TODA-file packets.  If you replace it, `vmexec.c`'s
 - Upstream: `github.com/hypercycle-development/{VM,node-manager}`.
   The VM repo's `origin/feat/hyper_vm` is one commit behind the local
   branch as of the split.
+
+## On the portable language
+
+The EVM minus its chain opcodes is a candidate.  About forty opcodes
+exist to touch a chain: the block fields, BALANCE, CALLER, SLOAD/SSTORE
+and the transient pair, LOG, CALL and its kin, CREATE, SELFDESTRUCT.
+Without them the EVM is a stack machine: arithmetic at 256 bits (or 64
+with EVM64), memory, calldata in, RETURN/REVERT out, and EIP-7979's
+subroutines.  About a hundred opcodes, sixty-four of them
+PUSH/DUP/SWAP.  The EIP-7979 RISC-V experiment
+(`ethereum/EIPs/assets/eip-7979/riscv`) already implements exactly that
+subset, with validation and translators to a register IR, to native
+code, and to LLVM.
+
+For it: validation gives the safety guarantees up front; gas gives
+deterministic metering, which a node that issues computation receipts
+wants; the compilers exist.  Against: it is a 256-bit word machine for
+reasons unrelated to portable compute, and without the chain opcodes
+existing contracts do not run, so the toolchain carries over but not
+the ecosystem.
+
+WASM is the other candidate: built for portable compute, a much larger
+surface to restrict, and no metering without instrumentation.
+
+Undecided.  Decide when the direction is live.
+
+## Next: a node manager
+
+The plan agreed on 5 December 2026, in order.  Each step ends with
+something to run and judge.  The manager is a drop-in replacement for
+the old node manager, as far as possible, built on `client/hypervm.py`.
+
+1. **COMPAT.md** -- the contract a drop-in must meet: the seven public
+   routes with the signature-and-nonce scheme; the AIM interface
+   (`manifest.json`, the cost-then-call pattern, the headers passed in);
+   the computation receipt (hashes and signature, byte for byte).
+   Derived from the old code; no running old node exists to check
+   against.  This step produces only a document, and it is the one to
+   read most carefully.
+2. **A reference AIM** -- the smallest container that serves a manifest,
+   answers `cost_only`, and returns a result.  The old project never
+   provided one.
+3. **`hypervm-manager`, a new repo** -- the public API with `/aim` only,
+   receipts included, tested against step 2.  The tests are COMPAT.md
+   made executable.
+4. **`/vm` through hypervm** -- via the client module, with a receipt
+   over the `Result`: a new format, marked as new in COMPAT.md.
+5. **Admin API and UI** -- every old path answers; what the UI needs is
+   real; the rest returns "not configured", listed in a table in
+   COMPAT.md.  The old UI works against it.
+6. **Loops and payments** -- AIM health and node gossip real, the rest
+   stubs with the right names; the payment driver interface documented
+   with a `null` driver, written so a driver can be built from the doc.
+7. **Docker and the jail** -- on any machine with Docker.  Independent
+   of the rest.
+
+Possible, not scheduled: a `bench/` script that times a trivial program
+under each configuration (bare, limits, nsjail, container; JSON and
+streaming; Python and Rust) and at N concurrent requests, producing a
+table labeled with the machine it ran on.
