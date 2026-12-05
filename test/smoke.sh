@@ -10,7 +10,7 @@ CODE=$TMP/code
 LOG=$TMP/server.log
 fails=0
 
-cleanup() { kill "$SRV" 2>/dev/null; rm -rf "$TMP"; }
+cleanup() { kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 
 "$HERE/hypervm" "$SOCK" "$HERE/vmexec" "$HERE" "$CODE" >"$LOG" 2>&1 &
