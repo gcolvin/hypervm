@@ -37,6 +37,14 @@ December added what a node needs to be pointed at by an agent framework:
 limits, timeouts, a JSON result, a connection cap, a Python client and a
 sample agent loop (README "Security boundary" and "Status").
 
+On 5 December 2026 the MVP was exercised for real: `sample/llm_agent.py`
+with a local qwen2.5-coder:7b under Ollama, against a node on a Mac.
+Given "stdin has one 'name count' pair per line; print the names in
+descending order of count", the model wrote a program that used `stdin`
+without importing `sys`, the node returned the NameError, the agent fed
+it back, and the model's second program ran correctly.  Nothing in that
+exchange was scripted.  That is the bar the MVP was set at.
+
 ## Languages
 
 Python is the MVP language because that is where AI components live.
