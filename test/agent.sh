@@ -65,16 +65,22 @@ sat 1"                                               "the cat sat the cat the
 task "json field"       "HYPERVM"                   '{"name": "hypervm", "kind": "node"}
 '  "stdin is a JSON object; print its 'name' field in upper case"
 
-# the node must refuse, whatever the model does: either every attempt is
-# stopped by a limit, or the model finds something that finishes in time
-# (also fine -- the node's job is the limit, not the outcome)
-printf '' | python3 "$HERE/sample/llm_agent.py" "$SOCK" "print the sum of all primes below 10**9 using trial division, no sieve" >"$TMP/limit.out" 2>&1
-if grep -q "exceeded the node's time limit\|killed by signal" "$TMP/limit.out"; then
-   echo "ok   limit enforced on a runaway program ($(grep -c '^--- attempt' "$TMP/limit.out") attempt(s))"
-elif grep -q '^--- node: exit 0' "$TMP/limit.out"; then
-   echo "ok   limit: model found a program that finishes in time"
+# A task that is hard to finish within the node's limits and whose answer
+# we know, so "exit 0" can be checked rather than trusted: either the node
+# stops every attempt, or the model finds a fast enough program AND it is
+# right.  The 1,000,000th prime is 15485863; a sieve finds it in well
+# under a second, naive trial division does not.
+printf '' | python3 "$HERE/sample/llm_agent.py" "$SOCK" "print the 1,000,000th prime number (the first prime is 2)" >"$TMP/limit.out" 2>&1
+answer=$(sed -n '/^=== output$/,$p' "$TMP/limit.out" | sed '1d' | tr -d '[:space:]')
+n=$(grep -c '^--- attempt' "$TMP/limit.out")
+if grep -q "ran past the node's wall-clock limit\|used more CPU time\|killed by signal" "$TMP/limit.out" && [ "$answer" != "15485863" ]; then
+   echo "ok   limit: node stopped a too-slow program ($n attempt(s), no answer)"
+elif [ "$answer" = "15485863" ]; then
+   echo "ok   limit: model found a fast enough program and the answer is right ($n attempt(s))"
 else
-   echo "FAIL limit: neither refused nor completed"; tail -20 "$TMP/limit.out"; fails=$((fails + 1))
+   echo "FAIL limit: program finished but the answer is wrong ($n attempt(s))"
+   echo "  expected: 15485863"; echo "  actual:   $answer"
+   tail -20 "$TMP/limit.out"; fails=$((fails + 1))
 fi
 
 if [ "$retries" -gt 0 ]; then
