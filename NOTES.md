@@ -17,16 +17,20 @@ was narrower and had two parts:
    results streamed back on the same socket.  That part works; it is the
    program in this repo.
 
-2. **Building nodes out of component VMs.**  VMs were to be composed into
-   nodes, with the rho calculus (Greg Meredith's work, also under the
-   SingularityNET umbrella) as the model of parallel communication and
-   computation, and TODA files carrying executable code as the packets.
-   In those terms a socket is a channel, a process is a process, and a
-   TODA file containing code is a quoted process that can be sent on a
-   channel and unquoted into execution on the far side.  `archive/neurodes`
-   is where this started: a relay that reads a message, transforms it
-   with code carried in the message, and forwards it.  It never got past
-   pseudocode.
+2. **Composition, at every level.**  VMs were to be composed into nodes,
+   and nodes into the network, under one model of parallel communication
+   and computation: the rho calculus (Greg Meredith's work, also under the
+   SingularityNET umbrella), with TODA files carrying executable code as
+   the packets.  The same calculus was to describe a VM talking to a VM
+   inside a node and a node talking to a node across the network -- that
+   is what makes it a calculus rather than a wiring diagram.  In those
+   terms a socket is a channel, a process is a process, and a TODA file
+   containing code is a quoted process that can be sent on a channel and
+   unquoted into execution on the far side, whether the far side is the
+   next process over or another machine.  `archive/neurodes` is where
+   this started: a relay that reads a message, transforms it with code
+   carried in the message, and forwards it -- the inter-node half of the
+   picture.  It never got past pseudocode.
 
 Part 2 needed decisions that only the network's designers could make
 (address space, packet format, resource accounting, composition
