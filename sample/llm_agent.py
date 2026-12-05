@@ -98,13 +98,17 @@ def solve(vm, call, task, stdin):
             print(f"--- node: exit 0")
             return r
         if r.timed_out:
-            why = "it exceeded the node's time limit"
+            why = ("it ran past the node's wall-clock limit and was killed. The approach is too slow, "
+                   "not merely buggy: use a fundamentally faster algorithm or data structure")
+        elif r.cpu_limit:
+            why = ("it used more CPU time than the node allows and was killed. The approach is too slow, "
+                   "not merely buggy: use a fundamentally faster algorithm or data structure")
         elif r.signal:
-            why = f"it was killed by signal {r.signal} (likely a resource limit)"
+            why = f"it was killed by signal {r.signal}, probably a memory or process limit"
         else:
             why = f"it exited with status {r.exit}"
         err = r.stderr.strip()
-        print(f"--- node: {why}")
+        print(f"--- node: {why.split('.')[0]}")
         if err:
             print("".join("    " + l for l in (err + "\n").splitlines(True)), end="")
         messages.append({"role": "assistant", "content": reply})

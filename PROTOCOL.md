@@ -48,7 +48,7 @@ stderr captured, then:
     content-length: <n>
     connection: close
     <blank line>
-    {"exit": <int>, "signal": <int>, "timed_out": <bool>,
+    {"exit": <int>, "signal": <int>, "timed_out": <bool>, "cpu_limit": <bool>,
      "stdout": "<string>", "stderr": "<string>", "truncated": <bool>}
 
 | Field       | Meaning |
@@ -56,12 +56,13 @@ stderr captured, then:
 | `exit`      | Exit status, or -1 if the program did not exit normally. |
 | `signal`    | Signal that killed it, or 0.  9 after a timeout. |
 | `timed_out` | The wall-clock limit (`-t`) passed and the program was killed. |
+| `cpu_limit` | The CPU-time limit (`-c`) was exceeded and the program was killed (SIGXCPU). |
 | `stdout`, `stderr` | Captured output as JSON strings (UTF-8 passed through; control characters escaped). |
 | `truncated` | Either stream exceeded the `-o` limit and was cut. |
 
 `200` means the request was valid and the program ran — it says nothing
-about whether the program succeeded; read `exit`, `signal` and
-`timed_out` for that.
+about whether the program succeeded; read `exit`, `signal`, `timed_out`
+and `cpu_limit` for that.
 
 ## Reply: streaming mode (`accept: text/plain`)
 

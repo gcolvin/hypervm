@@ -7,6 +7,7 @@ Standard library only.  Importable, or runnable as a command.
     vm = HyperVM("/tmp/hypervm.sock")          # or ("127.0.0.1", 6666)
     r = vm.run('print("hi")')
     r.exit, r.stdout, r.stderr, r.timed_out    # 0, "hi\\n", "", False
+    r.cpu_limit                                # True if it burned past the CPU budget
 
     vm.put("tool.py", code)                    # store
     r = vm.get("tool.py", stdin="...")         # run stored code
@@ -34,14 +35,15 @@ Address = Union[str, Tuple[str, int]]
 class Result:
     exit: int
     signal: int
-    timed_out: bool
+    timed_out: bool       # killed at the wall-clock limit
+    cpu_limit: bool       # killed at the CPU-time limit
     stdout: str
     stderr: str
     truncated: bool
 
     @property
     def ok(self) -> bool:
-        return self.exit == 0 and not self.signal and not self.timed_out
+        return self.exit == 0 and not self.signal and not self.timed_out and not self.cpu_limit
 
 
 class HyperVMError(Exception):
@@ -152,7 +154,8 @@ class HyperVM:
                     length = int(v)
             body = f.read(length) if length is not None else f.read()
             d = json.loads(body)
-            return Result(d["exit"], d["signal"], d["timed_out"], d["stdout"], d["stderr"], d["truncated"])
+            return Result(d["exit"], d["signal"], d["timed_out"], d.get("cpu_limit", False),
+                          d["stdout"], d["stderr"], d["truncated"])
         finally:
             s.close()
 

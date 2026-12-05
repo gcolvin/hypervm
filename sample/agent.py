@@ -67,8 +67,8 @@ def solve(vm: HyperVM, task: dict, max_attempts: int = 3) -> Result:
             print(f"    | {line}")
         r = vm.run(code, stdin=task["stdin"], hypercycle={"agent": "sample", "task": task["task"][:40]})
         history.append((code, r))
-        if r.timed_out:
-            print(f"    -> timed out after the node's limit; giving up")
+        if r.timed_out or r.cpu_limit:
+            print(f"    -> stopped by the node's {'wall-clock' if r.timed_out else 'CPU'} limit; giving up")
             return r
         if r.ok:
             print(f"    -> ok: {r.stdout.strip()!r}")

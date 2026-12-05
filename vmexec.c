@@ -38,7 +38,7 @@
 //    content-type: application/json
 //    content-length: <n>
 //    <blank line>
-//    {"exit": <int>, "signal": <int>, "timed_out": <bool>,
+//    {"exit": <int>, "signal": <int>, "timed_out": <bool>, "cpu_limit": <bool>,
 //     "stdout": "<str>", "stderr": "<str>", "truncated": <bool>}
 //
 // Streaming reply (accept: text/plain): "HTTP/1.1 202 Accepted" and then
@@ -243,12 +243,12 @@ static void confine(void)
    setsid();
 }
 
-struct result { int exit; int signal; bool timed_out; };
+struct result { int exit; int signal; bool timed_out; bool cpu_limit; };
 
 // fork, confine, exec; wait with a wall-clock limit
 static struct result run_vm(const char* exe, char* const argv[], int in_fd, int out_fd, int err_fd)
 {
-   struct result r = { -1, 0, false };
+   struct result r = { -1, 0, false, false };
    pid_t pid = fork();
    if (pid < 0)
       fail("500 Internal Server Error", "fork");
@@ -285,6 +285,11 @@ static struct result run_vm(const char* exe, char* const argv[], int in_fd, int 
    }
    if (WIFEXITED(status))   r.exit = WEXITSTATUS(status);
    if (WIFSIGNALED(status)) r.signal = WTERMSIG(status);
+   // RLIMIT_CPU delivers SIGXCPU; report it by name so clients needn't know
+   // signal numbers.  (A program may catch SIGXCPU; then it gets a hard
+   // SIGKILL a second later, which also shows up here as cpu_limit.)
+   if (r.signal == SIGXCPU || (r.signal == SIGKILL && !r.timed_out))
+      r.cpu_limit = true;
    return r;
 }
 
@@ -347,8 +352,8 @@ static void reply_json(struct result r, int out_fd, int err_fd)
    size_t cap = nout * 6 + nerr * 6 + 256;
    char* body = malloc(cap);
    if (!body) ERR("malloc");
-   size_t len = (size_t)snprintf(body, cap, "{\"exit\": %d, \"signal\": %d, \"timed_out\": %s, \"stdout\": ",
-                                 r.exit, r.signal, r.timed_out ? "true" : "false");
+   size_t len = (size_t)snprintf(body, cap, "{\"exit\": %d, \"signal\": %d, \"timed_out\": %s, \"cpu_limit\": %s, \"stdout\": ",
+                                 r.exit, r.signal, r.timed_out ? "true" : "false", r.cpu_limit ? "true" : "false");
    len = json_string(body, cap, len, out, nout);
    len += (size_t)snprintf(body + len, cap - len, ", \"stderr\": ");
    len = json_string(body, cap, len, err, nerr);

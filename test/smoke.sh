@@ -92,7 +92,7 @@ check "json: escaping round-trips" '"quoted" \ tab	here '"$(printf '\001')" "$(p
 # ---- limits -----------------------------------------------------------------
 
 out=$(run 'while True: pass')
-check "limit: cpu loop stopped"     "yes" "$(printf '%s' "$out" | python3 -c 'import json,sys; r=json.load(sys.stdin); print("yes" if r["timed_out"] or r["signal"] else "no")')"
+check "limit: cpu loop stopped"     "yes" "$(printf '%s' "$out" | python3 -c 'import json,sys; r=json.load(sys.stdin); print("yes" if r["cpu_limit"] or r["timed_out"] else "no")')"
 
 out=$(run 'import time; time.sleep(30)')
 check "limit: wall timeout"         "true" "$(printf '%s' "$out" | field timed_out)"
