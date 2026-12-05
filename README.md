@@ -24,7 +24,10 @@ Python VM.  A 200-line Python client.  Builds on Linux and macOS.
 
     ./hypervm /tmp/hypervm.sock ./vmexec . &    # a node on a local socket
     python3 client/hypervm.py /tmp/hypervm.sock 'print("hello")'
-    python3 sample/agent.py /tmp/hypervm.sock   # an agent loop against it
+    python3 sample/agent.py /tmp/hypervm.sock   # a scripted agent loop against it
+
+    export ANTHROPIC_API_KEY=...                # or OPENAI_BASE_URL for a local model
+    echo "3 1 2" | python3 sample/llm_agent.py /tmp/hypervm.sock "sort the numbers on stdin"
 
 Or as a container (see `sample/Dockerfile`):
 
@@ -65,6 +68,12 @@ arrives with the socket as the program's stdio, for interactive use.
 `ADDRESS` is a Unix socket path or `host:port`.  `VMDIR` holds the VM
 executables, named `hyper-<name>` (`.` works after `make`).  `CODEDIR` is
 where stored and temporary code lives (default `/tmp/hypervm-code`).
+
+`sample/llm_agent.py` is the same loop as `sample/agent.py` with a real
+model writing the code: give it a task in English and it asks the model
+for a program, runs it on the node, and feeds any traceback back for a
+retry.  Standard library only; takes an Anthropic key or any
+OpenAI-compatible endpoint (Ollama, LM Studio) from the environment.
 
 The container in `sample/` is the recommended shape: `hypervm` starts as
 root solely so each program can be dropped to `nobody`, and the container
