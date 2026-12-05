@@ -15,7 +15,7 @@ int main(int argc, char** argv)
 {
    if (argc < 2)
       ERR("usage: hyper-python <code-file> [args...]");
-   OK(argv[1]);
+   // no tracing here: in JSON mode stderr belongs to the client
    argv[0] = "python3";
    execvp("python3", argv);
    ERR("python3");       // exec does not return on success

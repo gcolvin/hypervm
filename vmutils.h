@@ -44,6 +44,7 @@
 
 // safe I/O
 int append_file(int infd, int outfd, long max);
+int write_all(int fd, const void* buf, size_t n);
 int read_char(int fd);
 int read_line(int fd, int siz, char buf[siz]);
 

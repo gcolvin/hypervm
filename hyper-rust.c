@@ -37,7 +37,6 @@ int main(int argc, char** argv)
    if (argc < 2)
       ERR("usage: hyper-rust <code-file> [args...]");
    const char* src = argv[1];
-   OK(src);
 
    // temporary path for the compiled program
    char bin[] = "/tmp/hyper-rust-XXXXXX";

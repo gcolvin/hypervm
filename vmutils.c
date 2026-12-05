@@ -51,6 +51,21 @@ int append_file(int infd, int outfd, long max)
    return ncopy;
 }
 
+// write all n bytes, retrying on partial writes and EINTR; 0 or -1
+int write_all(int fd, const void* buf, size_t n)
+{
+   const char* p = buf;
+   while (n > 0) {
+      ssize_t k = write(fd, p, n);
+      if (k < 0) {
+         if (errno == EINTR) continue;
+         return -1;
+      }
+      p += k; n -= (size_t)k;
+   }
+   return 0;
+}
+
 // read all and only line from file into buffer, very carefully:
 //    input line is \r\n, \n, \0 or EOF terminated, terminator not included in line
 //    must read one byte at a time so tail after terminator remains available
