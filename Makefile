@@ -4,6 +4,7 @@
 #   make DEBUG=1      debug build with tracing to stderr
 #   make test         build, then run test/smoke.sh (deterministic, no model)
 #   make test-agent   model-in-the-loop test; needs OPENAI_BASE_URL or ANTHROPIC_API_KEY
+#   make test-jail    nsjail test; Linux with nsjail installed
 #   make SGX=0        also generate a Gramine manifest (gramine-direct)
 #   make SGX=1        also sign for SGX (gramine-sgx)      [untested]
 #   make clean
@@ -22,7 +23,7 @@ endif
 
 PROGRAMS = hypervm vmexec vmclient hyper-python hyper-rust
 
-.PHONY: all test test-agent clean distclean
+.PHONY: all test test-agent test-jail clean distclean
 
 ifeq ($(SGX),1)
 all: $(PROGRAMS) hypervm.manifest.sgx hypervm.sig
@@ -49,6 +50,9 @@ test: all
 
 test-agent: all
 	sh test/agent.sh
+
+test-jail: all
+	sh test/jail.sh
 
 # --- Gramine / SGX -----------------------------------------------------------
 # Carried over from the original project; not exercised since the rewrite.

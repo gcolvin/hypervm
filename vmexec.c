@@ -18,6 +18,8 @@
 //       -o MBYTES    most stdout/stderr kept in a JSON reply (1)
 //       -r SECONDS   time allowed to receive the request (10)
 //       -u USER      run the VM as this user if vmexec is root (nobody)
+//       -j CONFIG    run the VM inside nsjail with this config (Linux only;
+//                    see jail/README.md).  Off unless given.
 //       -h           this text
 //
 // See PROTOCOL.md for the request and reply formats.  Briefly:
@@ -70,13 +72,14 @@ static struct {
    long  out_mbytes;
    int   recv_seconds;
    const char* user;
+   const char* jail;         // nsjail config path, or NULL
    const char* vmdir;
    const char* codedir;
-} Cfg = { 30, 10, 512, 16, 32, 1, 10, "nobody", NULL, NULL };
+} Cfg = { 30, 10, 512, 16, 32, 1, 10, "nobody", NULL, NULL, NULL };
 
 static const char USAGE[] =
    "usage: vmexec [-t wall] [-c cpu] [-m mem_mb] [-f file_mb] [-p nproc]\n"
-   "              [-o out_mb] [-r recv] [-u user] vmdir [codedir]\n";
+   "              [-o out_mb] [-r recv] [-u user] [-j nsjail.cfg] vmdir [codedir]\n";
 
 // ---- request ---------------------------------------------------------------
 
@@ -233,6 +236,8 @@ static void confine(void)
 #ifndef __APPLE__   // RLIMIT_AS on macOS breaks dyld; rely on CPU/wall there
    set_limit(RLIMIT_AS,    (rlim_t)Cfg.mem_mbytes << 20);
 #endif
+   if (Cfg.jail)
+      return;              // nsjail does the uid, namespaces and session itself
    if (geteuid() == 0) {
       struct passwd* pw = getpwnam(Cfg.user);
       if (!pw) ERR(Cfg.user);
@@ -262,7 +267,7 @@ static struct result run_vm(const char* exe, char* const argv[], int in_fd, int 
       if (log_fd != -1) dup2(log_fd, STDERR_FILENO);   // confine() may log
       confine();
       if (dup2(err_fd, STDERR_FILENO) == -1) _exit(EXIT_FAILURE);
-      execv(exe, argv);
+      execvp(exe, argv);
       if (log_fd != -1) dup2(log_fd, STDERR_FILENO);
       ERR(exe);
    }
@@ -408,7 +413,7 @@ static long num_arg(const char* s, const char* what)
 int main(int argc, char** argv)
 {
    int opt;
-   while ((opt = getopt(argc, argv, "t:c:m:f:p:o:r:u:h")) != -1) {
+   while ((opt = getopt(argc, argv, "t:c:m:f:p:o:r:u:j:h")) != -1) {
       switch (opt) {
          case 't': Cfg.wall_seconds = (int)num_arg(optarg, "-t"); break;
          case 'c': Cfg.cpu_seconds  = (int)num_arg(optarg, "-c"); break;
@@ -418,6 +423,7 @@ int main(int argc, char** argv)
          case 'o': Cfg.out_mbytes   = num_arg(optarg, "-o"); break;
          case 'r': Cfg.recv_seconds = (int)num_arg(optarg, "-r"); break;
          case 'u': Cfg.user = optarg; break;
+         case 'j': Cfg.jail = optarg; break;
          default:  fputs(USAGE, stderr); exit(opt == 'h' ? EXIT_SUCCESS : EXIT_FAILURE);
       }
    }
@@ -483,14 +489,43 @@ int main(int argc, char** argv)
       fail("404 Not Found", code);
    }
 
-   char* vmargv[] = { vm, code, "--hyper", Req.hyper, NULL };
+   // The VM's argv, or nsjail's with the VM's appended.  Inside the jail
+   // the code file is bind-mounted at a fixed path (jail/nsjail.cfg maps
+   // CODE to it), so the VM sees /code/<basename>; the config gets the
+   // real path through the CODE variable.  The VM binary is mounted by
+   // the config too, so its in-jail path is /vms/hyper-<name>.
+   char jail_code[PATH_MAX], jail_vm[PATH_MAX], code_bind[PATH_MAX];
+   char* vmargv[16];
+   const char* exe;
+   if (Cfg.jail) {
+      const char* base = strrchr(code, '/'); base = base ? base + 1 : code;
+      path_join(jail_code, sizeof jail_code, "/code/%s%s", base, "");
+      path_join(jail_vm,   sizeof jail_vm,   "/vms/hyper-%s%s", Req.vm, "");
+      path_join(code_bind, sizeof code_bind, "%s:%s", code, jail_code);
+      int n = 0;
+      vmargv[n++] = "nsjail";
+      vmargv[n++] = "--config";     vmargv[n++] = (char*)Cfg.jail;
+      vmargv[n++] = "--bindmount_ro"; vmargv[n++] = code_bind;
+      vmargv[n++] = "--time_limit"; static char tl[16]; snprintf(tl, sizeof tl, "%d", Cfg.wall_seconds); vmargv[n++] = tl;
+      vmargv[n++] = "--";
+      vmargv[n++] = jail_vm;
+      vmargv[n++] = jail_code;
+      vmargv[n++] = "--hyper";
+      vmargv[n++] = Req.hyper;
+      vmargv[n]   = NULL;
+      exe = "nsjail";
+   } else {
+      char* direct[] = { vm, code, "--hyper", Req.hyper, NULL };
+      memcpy(vmargv, direct, sizeof direct);
+      exe = vm;
+   }
    struct result r;
 
    if (Req.stream) {
       // original behaviour: the socket is the VM's stdio
       alarm(0);
       HTTP("202 Accepted");
-      r = run_vm(vm, vmargv, STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO);
+      r = run_vm(exe, vmargv, STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO);
    } else {
       // JSON mode: stdin from the request, stdout/stderr captured
       int in_fd  = tmpfd("in");
@@ -500,7 +535,7 @@ int main(int argc, char** argv)
          fail("400 Bad Request", "reading stdin");
       alarm(0);
       if (lseek(in_fd, 0, SEEK_SET) == -1) ERR("lseek");
-      r = run_vm(vm, vmargv, in_fd, out_fd, err_fd);
+      r = run_vm(exe, vmargv, in_fd, out_fd, err_fd);
       reply_json(r, out_fd, err_fd);
    }
 

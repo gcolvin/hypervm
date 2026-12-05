@@ -65,6 +65,7 @@ arrives with the socket as the program's stdio, for interactive use.
 | `-o` (vmexec)  | 1 MB    | Most stdout/stderr returned; beyond it `truncated` is set. |
 | `-r` (vmexec)  | 10 s    | Time a client has to finish sending its request (`408`). |
 | `-u` (vmexec)  | nobody  | User to run programs as, when `hypervm` is started as root. |
+| `-j` (vmexec)  | off     | nsjail config; runs each program in a jail (Linux only). See `jail/`. |
 
 `ADDRESS` is a Unix socket path or `host:port`.  `VMDIR` holds the VM
 executables, named `hyper-<name>` (`.` works after `make`).  `CODEDIR` is
@@ -109,16 +110,22 @@ wall-clock limits; an unprivileged uid; code and VM names confined to
 their directories; a cap on concurrent programs; a cap on returned output;
 timeouts on slow clients.
 
+With `-j jail/nsjail.cfg` on Linux, each program also runs inside
+[nsjail](jail/README.md): no network, a read-only system, an empty
+`/tmp`, no other processes, uid nobody, and a seccomp policy.  That is
+the setting for code you don't trust.  `sample/Dockerfile` builds nsjail
+in and turns it on.
+
 What it does not: **authentication, authorization, or accounting.**  Anyone
 who can reach the socket can run code.  That is the framework's job — put
 the node on a private network or Unix socket and let the framework decide
 who gets to send what.  The `hypercycle` header is carried through to the
 program untouched for exactly that purpose: it's the framework's envelope.
 
-Nor does it isolate programs from each other beyond the uid: they share
-the container's filesystem and, unless you deny it, its network.  For
-hostile multi-tenant use, run one node per tenant or wrap it in gVisor,
-Firecracker, or whatever is current.
+Without `-j`, programs share the host's filesystem and network and can
+see each other.  For hostile multi-tenant use beyond what nsjail gives,
+run one node per tenant or wrap it in gVisor, Firecracker, or whatever
+is current.
 
 ## VMs
 
@@ -144,14 +151,17 @@ if the larger project (NOTES.md) came back.
 
 MVP: a small team could run this behind an agent framework and let models
 ship code to it.  Tested on Linux and macOS, both build modes, 26
-deterministic smoke cases, plus `make test-agent`: a real model writes
+deterministic smoke cases, `make test-jail` (nsjail isolation; Linux
+with nsjail installed), plus `make test-agent`: a real model writes
 programs for five tasks with known answers, the node runs them, and the
 test checks the answers, that the retry loop fired on at least one, and
 that a runaway program was stopped by the node's limits.  Run it with a
 local model (`OPENAI_BASE_URL=http://localhost:11434/v1
 OPENAI_MODEL=qwen2.5-coder:7b`) or an Anthropic key; it skips without
-one.  The Docker image in `sample/` has not yet been built on this
-machine's side — report what happens.
+one.  The Docker image in `sample/` — which is also where nsjail gets
+built and `make test-jail` first runs for real — has not yet been built
+anywhere; it is the next thing to verify when a machine with Docker is
+at hand.
 
 Known gaps, in the order someone would hit them:
 
