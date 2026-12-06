@@ -7,6 +7,7 @@
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 TMP=$(mktemp -d /tmp/hypervm-test-XXXXXX)
+chmod 755 "$TMP"   # the VM user must be able to enter it when the node runs as root
 SOCK=$TMP/sock
 CODE=$TMP/code
 LOG=$TMP/server.log

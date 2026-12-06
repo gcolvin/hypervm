@@ -112,7 +112,11 @@ class HyperVM:
         else:
             s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         s.settimeout(self.timeout)
-        s.connect(self.address)
+        try:
+            s.connect(self.address)
+        except OSError:
+            s.close()
+            raise
         return s
 
     def _headers(self, method: str, name: str, code: str, stdin_len: int,

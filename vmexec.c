@@ -438,9 +438,11 @@ int main(int argc, char** argv)
    // hypervm ignores SIGCHLD so it needn't reap; we do want to wait
    signal(SIGCHLD, SIG_DFL);
    signal(SIGPIPE, SIG_IGN);
-   umask(077);
+   // 022, not 077: the code file and its directory must be readable by the
+   // VM user when the node runs as root (the container case)
+   umask(022);
 
-   if (mkdir(Cfg.codedir, 0700) == -1 && errno != EEXIST)
+   if (mkdir(Cfg.codedir, 0755) == -1 && errno != EEXIST)
       fail("500 Internal Server Error", Cfg.codedir);
 
    // a client that connects and dawdles doesn't get to hold a slot
