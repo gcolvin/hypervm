@@ -68,20 +68,23 @@ not care what it is.
 
 ## From here to a node manager
 
-`client/hypervm.py` is the piece a node-manager rewrite would import.  The
-old node manager (below) owned authentication, balances and routing and
-was going to hand code to the VM; with the client module, that hand-off is
+`client/hypervm.py` is the piece a node manager imports.  The old node
+manager (below) owned authentication, balances and routing and was going
+to hand code to the VM; with the client module, that hand-off is
 `HyperVM(...).run(code, stdin, hypercycle=envelope)` and a `Result` back.
 The `hypercycle` header is where the manager's envelope rides.
+`hypervm-manager` (at the end of this file) does exactly this.
 
 ## The other half: node-manager
 
 `hypercycle-development/node-manager` (Python, last upstream commit
-January 2025) is the HyperCycle node daemon.  It has the stubs this was
-meant to plug into:
+`70b0c902`, January 2025) is the HyperCycle node daemon.  It has the
+stubs this was meant to plug into:
 
-- `controller_serve.py`: a `/hypervm` POST route marked "hacked in for
-  experimentation" that calls `HyperVMService.process_request`.
+- `controller_serve.py`: a `/vm` POST route that cannot run (it calls a
+  method that does not exist).  The working copy on the Mac also has an
+  uncommitted `/hypervm` route "hacked in for experimentation"; that
+  file imports a module that does not exist and cannot start either.
 - `services/hypervm_service.py`: returns version `0.0.1`, cost zero, and
   an empty result.
 - `loops/hypervm_loop.py`: a loop that sleeps.
@@ -90,10 +93,10 @@ meant to plug into:
   twin/binder verification commented out (it imported a `trivialapi.toda`
   module that isn't in the repo).
 
-The wire between the two was never built.  If it is, the node manager
-owns authentication and payment and `vmexec` just runs what it's handed;
-the `hypercycle` header is the obvious place to carry the node manager's
-decision.
+The wire between the two was never built upstream.  `hypervm-manager`
+builds it: the node manager owns authentication and payment and
+`vmexec` just runs what it's handed; the `hypercycle` header carries the
+node manager's envelope.
 
 ## Security posture, then and now
 
@@ -161,35 +164,36 @@ surface to restrict, and no metering without instrumentation.
 
 Undecided.  Decide when the direction is live.
 
-## Next: a node manager
+## The node manager: hypervm-manager
 
-The plan agreed on 5 December 2026, in order.  Each step ends with
-something to run and judge.  The manager is a drop-in replacement for
-the old node manager, as far as possible, built on `client/hypervm.py`.
+The plan agreed on 5 December 2026 was carried out on 6 December, in a
+repository of its own, `hypervm-manager`, so that hypervm stays a small
+tool with no dependencies.  The manager depends on hypervm (it carries
+a copy of `client/hypervm.py`); not the other way round.  The plan, and
+what came of each step:
 
-1. **COMPAT.md** -- the contract a drop-in must meet: the seven public
-   routes with the signature-and-nonce scheme; the AIM interface
-   (`manifest.json`, the cost-then-call pattern, the headers passed in);
-   the computation receipt (hashes and signature, byte for byte).
-   Derived from the old code; no running old node exists to check
-   against.  This step produces only a document, and it is the one to
-   read most carefully.
-2. **A reference AIM** -- the smallest container that serves a manifest,
-   answers `cost_only`, and returns a result.  The old project never
-   provided one.
-3. **`hypervm-manager`, a new repo** -- the public API with `/aim` only,
-   receipts included, tested against step 2.  The tests are COMPAT.md
-   made executable.
-4. **`/vm` through hypervm** -- via the client module, with a receipt
-   over the `Result`: a new format, marked as new in COMPAT.md.
-5. **Admin API and UI** -- every old path answers; what the UI needs is
-   real; the rest returns "not configured", listed in a table in
-   COMPAT.md.  The old UI works against it.
-6. **Loops and payments** -- AIM health and node gossip real, the rest
-   stubs with the right names; the payment driver interface documented
-   with a `null` driver, written so a driver can be built from the doc.
-7. **Docker and the jail** -- on any machine with Docker.  Independent
-   of the rest.
+1. **COMPAT.md** -- the contract a drop-in must meet, derived from the
+   old code at commit `70b0c902` and checked against the three public
+   clients.  Thirteen public routes, not the seven counted here before
+   (that count came from the uncommitted working copy); twenty-two
+   defects found in the old code.
+2. **A reference AIM** -- a manifest, cost queries, results.  One file.
+3. **The manager** -- the public API, receipts, a null driver, SQLite.
+   Its tests are COMPAT.md made executable; the unmodified
+   `pyhypercycle-aim` client passes against it.
+4. **`/vm` through hypervm** -- with a receipt over the `Result`, a new
+   format (COMPAT.md 15).
+5. **Admin API and UI** -- every old path answers; the old admin UI was
+   run against it and works.
+6. **Loops and payments** -- AIM health, gossip, the monitor log,
+   passive receipts and merklizer posting are real; the rest are named
+   stubs.  The driver interface is documented (DRIVERS.md).
+7. **Docker and the jail** -- Dockerfiles and a compose file, written
+   and not yet run; this still needs a machine with Docker.
+
+Found on the way and fixed here: vmexec created the code directory and
+file with a 077 umask, so a node started as root (the container case)
+could not run anything.  `make test` as root now passes.
 
 Possible, not scheduled: a `bench/` script that times a trivial program
 under each configuration (bare, limits, nsjail, container; JSON and

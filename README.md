@@ -196,3 +196,8 @@ extracted from `hypercycle-development/VM` (its history is in this
 repo's log) and finished as a standalone tool.  NOTES.md says what it
 was meant to grow into and why it stopped.  `archive/` holds material
 from that time.
+
+[hypervm-manager](https://github.com/gcolvin/hypervm-manager) is a
+HyperCycle node manager built on this: authentication, payment and
+receipts in front of the VM.  It uses `client/hypervm.py`; hypervm does
+not depend on it.
