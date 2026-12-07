@@ -28,7 +28,9 @@ About 300 lines of C, 100 of Python, and some jail configuration.  Two
 lines change in `hypervm.c`.  Nothing changes in the node manager.
 Appendix A reads the same design against the Actor model, which draws
 its line in a different place and asked for two small additions
-(4.1 and `self` in 5.3).
+(4.1 and `self` in 5.3).  The node serves both models with one set of
+primitives: which one a program follows is a discipline of use, chosen
+per name, and vmexec never knows (decision 11, "Both at once").
 
 The notation is Rholang's: `x!(P)` sends the process `P` on the name
 `x`; `for(y <- x){ Q }` receives on `x` and runs `Q` with `y` bound to
@@ -178,17 +180,28 @@ Every run gets a **mailbox**: the directory `<codedir>/<self-name>/`,
 made before the program starts and removed after it ends.  A message
 is one file in it.  The mailbox dies with its run.
 
+A mailbox may be read by any run that holds its name, not only the run
+it was made for.  `CODEDIR` has mode `0711` and is owned by the node,
+so a program that knows a name can open `CODEDIR/<name>` but no
+program can list `CODEDIR`; a mailbox is owned by the VM user, so a
+run that holds the name can take from it.  A reader claims a message
+by renaming it into its own mailbox, which is atomic, so two readers
+never take one message.  In rho's terms any number of processes may
+receive on a name; in the Actor model's, one.  Both hold here: an
+actor is a program that receives only on its own name, and nothing in
+the node enforces or knows that.
+
 The program learns its names from the environment:
 
 ```
 HYPERVM_SELF=<self-name>
 HYPERVM_NODE=<path of the node's socket>
-HYPERVM_MAILBOX=<path of the mailbox directory>
+HYPERVM_NAMES=<path of CODEDIR>; the mailbox of a name is HYPERVM_NAMES/<name>
 HYPERVM_PARENT=<the creator's self-name, when created with from>
 ```
 
-Inside the jail the socket is bind-mounted at `/node` and the mailbox,
-read-write, at `/self`, and the variables say so.  Outside the jail
+Inside the jail the socket is bind-mounted at `/node` and `CODEDIR`,
+read-write, at `/names`, and the variables say so.  Outside the jail
 they are the host paths.  The node's socket must be a Unix socket to
 be handed in; the jail has no network, so a TCP node gives programs no
 node name.
@@ -222,10 +235,10 @@ A message carries its headers, so the receiver sees the sender's
 them; it passes the envelope through untouched, as it does on every
 other request.
 
-Receiving is the runtime library's (5.4): list the mailbox, take the
-files in name order, delete each after reading.  A blocking receive
-polls.  No new method is needed, and `ls` and `cat` show a person what
-is waiting.
+Receiving is the runtime library's (5.4): list the mailbox, claim the
+first file by renaming it into one's own mailbox, read it, delete it.
+A blocking receive polls.  No new method is needed, and `ls` and `cat`
+show a person what is waiting.
 
 ### 5.3 `from`: who sent this
 
@@ -260,7 +273,7 @@ r    = hypervm.run(code, stdin="")     # node!(P): a child run; returns its Resu
 name = hypervm.put(code)               # store a quote; its name
 r    = hypervm.get(name, stdin="")     # run a stored quote
 hypervm.send(name, message, **headers) # a message to a mailbox
-msg  = hypervm.receive(timeout=None)   # the next message in mine: headers and body
+msg  = hypervm.receive(name=None, timeout=None)  # the next message on a name I hold; mine by default
 ```
 
 It is `client/hypervm.py` plus `self`, `send` and `receive`, about 60
@@ -291,11 +304,13 @@ space.
 
 ### 5.7 Outside the jail
 
-Without `-j` every program runs as the same user on the same
-filesystem and can list `CODEDIR`, so it can read every mailbox.
-Names are capabilities only under the jail.  README "Security boundary"
-already says that programs can see each other without `-j`; this
-sharpens it.
+Names are capabilities when programs run as a user other than the
+node's: under `-j`, or as root with `-u`.  Then `CODEDIR`'s mode keeps
+them from listing it, and the run records are not theirs.  Without
+that, every program is the node's own user, can list `CODEDIR`, read
+every mailbox and edit the run records, so the names are advisory and
+so are the budgets of section 6.  README "Security boundary" already
+says that programs can see each other without `-j`; this sharpens it.
 
 ### 5.8 Replication
 
@@ -406,6 +421,7 @@ Cost: ~30 lines in `vmexec.c` and some nsjail configuration.
 | 8 | Cross-node sends                      | Not hypervm's.  The manager's socket may be mounted in; hypervm does not know what it is.    | The VM knows nothing of the address space. |
 | 9 | When a creator learns its child's name | At creation: the creator mints it and sends it as `self`; the child learns its parent from `HYPERVM_PARENT`. | An actor that creates another holds its address at once. |
 | 10 | Behavior that changes under a stable name | An identity: a capability name bound to a quote by a link; `PUT` rebinds it, which is *become*; runs on one identity are serialized. | The Actor model's address is identity, not content.  The store holds both kinds. |
+| 11 | How many receivers a name may have     | Any number: a mailbox is readable by whoever holds its name, and a message is claimed by rename.  An actor is a program that receives only on its own name; nothing enforces that. | Rho's channels and the Actor model's addresses are one mechanism with two disciplines of use.  The node is below both. |
 
 ## 8. The issues, and where each lands
 
@@ -438,7 +454,8 @@ text into PROTOCOL.md.
    the mounts, the environment, the runtime library.  Tests: a program
    that runs a child and reads its Result; a creator that names its
    child and sends to it before it starts; a program that sends to a
-   sibling that receives; `SEND` to a dead name; `from` that does not
+   sibling that receives; two runs that receive on one name, each
+   message taken once; `SEND` to a dead name; `from` that does not
    check.  ~160 lines of C, ~60 of Python.
 3. **Budgets that divide.**  The run record, `budget`, the clamping,
    the Result's report; nested cgroups under the jail.  Tests: a child
@@ -484,13 +501,18 @@ name is the SHA-256 of its file, 64 hex characters.
 `<codedir>/<self-name>/`, made before the run and removed after it.
 One file per message, `<16 hex microseconds>-<message name>`, holding
 the `SEND` request's headers and body without its request line.
+`CODEDIR` has mode `0711` and is the node's; a mailbox is the VM
+user's.  A run that holds a name may read its mailbox; no run can list
+`CODEDIR`.  A reader claims a message by renaming it into its own
+mailbox.
 
 ### What the program sees
 
-The environment holds `HYPERVM_SELF`, `HYPERVM_NODE`, `HYPERVM_MAILBOX`
-and, for a run created with `from`, `HYPERVM_PARENT`.  Under `-j` the
-node's socket is at `/node`, the mailbox at `/self` (read-write), and
-the runtime library at `/vms/lib`.
+The environment holds `HYPERVM_SELF`, `HYPERVM_NODE`, `HYPERVM_NAMES`
+and, for a run created with `from`, `HYPERVM_PARENT`.  The mailbox of a
+name is `$HYPERVM_NAMES/<name>`.  Under `-j` the node's socket is at
+`/node`, `CODEDIR` at `/names` (read-write), and the runtime library at
+`/vms/lib`.
 
 ### Reply: JSON mode
 
@@ -531,7 +553,7 @@ name, a self-name or an identity is an actor address.
 | one message at a time per actor | a live run: the program's choice; an identity: serialized by vmexec; a stored program: fresh concurrent runs, fine while it has no state | ok |
 | guaranteed delivery, eventually | `404` to a dead run; stored programs and identities while the node is up | partial |
 | immortal unless it stops itself | a run dies at its budget; stored code and identities are immortal | partial |
-| no first-class channels | the socket and every mailbox have one receiver, which is actor-like.  Across nodes a content name has many receivers and the manager picks one: a rho channel, routed by the address layer | both |
+| no first-class channels | a mailbox has one receiver by discipline and any number by mechanism (5.1): a program that receives only on its own name is an actor, one that receives on names it was handed is a rho process.  Across nodes a content name has many receivers and the manager picks one | both |
 
 Three things this reading exposed:
 
@@ -551,3 +573,25 @@ Three things this reading exposed:
    is stored code, stateless by itself and stateful through *become*.
    It is the same answer section 6 gave rho: the walls show through in
    one place, lifetime, and nowhere else.
+
+### Both at once
+
+The node serves both models with one set of primitives and no mode.
+At the node both are the same operation, a quote arriving on a name
+and being unquoted; they differ in the discipline of names, and each
+difference is a choice a program makes per name, never a choice the
+node makes:
+
+| Where the models differ                            | Both, how |
+|----------------------------------------------------|-----------|
+| a name is content (rho) or identity (actors)       | a hash names a quote; a self-name or identity is an address |
+| a persistent receiver runs copies concurrently (rho) or one message at a time (actors) | a hash runs a fresh copy per message; an identity is serialized |
+| behavior that changes                              | identities rebind; rho never asks |
+| a reply goes on a channel (rho) or to a customer (actors) | `from` is both |
+| one receiver per name (actors) or any number (rho) | any number by mechanism, one by discipline (5.1, decision 11) |
+| ordering, delivery, lifetime                       | the models agree, and the node's answers are the same for both |
+
+Nothing in `vmexec.c` knows which model a program follows.  The
+runtime library may offer both idioms; the choice lives in the
+program's text.  The node is below both models, which is also where
+the limits live, and neither model has limits.
