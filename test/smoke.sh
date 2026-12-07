@@ -6,6 +6,7 @@
 # connection cap, request validation, and Rust if rustc exists.
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
+BIN=$HERE/build
 TMP=$(mktemp -d /tmp/hypervm-test-XXXXXX)
 chmod 755 "$TMP"   # the VM user must be able to enter it when the node runs as root
 SOCK=$TMP/sock
@@ -17,7 +18,7 @@ cleanup() { kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 
 # -t 3 wall, -c 2 cpu, -m 256 MB, -p 8 procs, -r 2 s to receive, cap 4 connections
-"$HERE/hypervm" -n 4 "$SOCK" "$HERE/vmexec" -t 3 -c 2 -m 256 -p 8 -r 2 "$HERE" "$CODE" >"$LOG" 2>&1 &
+"$BIN/hypervm" -n 4 "$SOCK" "$BIN/vmexec" -t 3 -c 2 -m 256 -p 8 -r 2 "$BIN" "$CODE" >"$LOG" 2>&1 &
 SRV=$!
 i=0; while [ ! -S "$SOCK" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 [ -S "$SOCK" ] || { echo "FAIL: server did not start"; cat "$LOG"; exit 1; }
@@ -124,7 +125,7 @@ check "limit: oversize output truncated" "true" "$(printf '%s' "$out" | field tr
 request POST thru.py python 'import sys
 for line in sys.stdin: sys.stdout.write(line.upper())
 ' "" "accept: text/plain" >"$TMP/thru.http"
-out=$(printf 'one\ntwo\n' | "$HERE/vmclient" "$SOCK" "$TMP/thru.http" 2>"$TMP/err")
+out=$(printf 'one\ntwo\n' | "$BIN/vmclient" "$SOCK" "$TMP/thru.http" 2>"$TMP/err")
 check "stream: stdin/stdout through socket" "ONE
 TWO" "$out"
 

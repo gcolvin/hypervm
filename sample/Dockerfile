@@ -24,7 +24,7 @@ FROM debian:bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev make && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 COPY Makefile vmutils.c vmutils.h hypervm.c hypervm.h vmexec.c vmclient.c hyper-python.c hyper-rust.c ./
-RUN make hypervm vmexec hyper-python
+RUN make
 
 # ---- build nsjail (no distro package) ----------------------------------------
 FROM debian:bookworm-slim AS nsjail
@@ -41,8 +41,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       python3 libprotobuf32 libnl-route-3-200 libnl-3-200 \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /hypervm/vms /hypervm/code /hypervm/jail && chown nobody:nogroup /hypervm/code
-COPY --from=build  /src/hypervm /src/vmexec /hypervm/
-COPY --from=build  /src/hyper-python /hypervm/vms/
+COPY --from=build  /src/build/hypervm /src/build/vmexec /hypervm/
+COPY --from=build  /src/build/hyper-python /hypervm/vms/
 COPY --from=nsjail /nsjail/nsjail /usr/local/bin/nsjail
 COPY jail/nsjail.cfg /hypervm/jail/nsjail.cfg
 EXPOSE 6666

@@ -18,6 +18,7 @@ if [ -z "${OPENAI_BASE_URL:-}" ] && [ -z "${ANTHROPIC_API_KEY:-}" ]; then
    echo "skip: set OPENAI_BASE_URL (+OPENAI_MODEL) or ANTHROPIC_API_KEY to run the model-in-the-loop test"
    exit 0
 fi
+BIN=$HERE/build
 TMP=$(mktemp -d /tmp/hypervm-agent-XXXXXX)
 SOCK=$TMP/sock
 fails=0
@@ -26,7 +27,7 @@ retries=0
 cleanup() { kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 
-"$HERE/hypervm" "$SOCK" "$HERE/vmexec" -t 8 -c 5 "$HERE" "$TMP/code" >"$TMP/server.log" 2>&1 &
+"$BIN/hypervm" "$SOCK" "$BIN/vmexec" -t 8 -c 5 "$BIN" "$TMP/code" >"$TMP/server.log" 2>&1 &
 SRV=$!
 i=0; while [ ! -S "$SOCK" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 [ -S "$SOCK" ] || { echo "FAIL: server did not start"; cat "$TMP/server.log"; exit 1; }

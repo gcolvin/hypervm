@@ -1,17 +1,20 @@
 # hypervm: an inetd for code.  See README.md.
 #
-#   make              release build
+#   make              release build; everything goes in build/
 #   make DEBUG=1      debug build with tracing to stderr
 #   make test         build, then run test/smoke.sh (deterministic, no model)
 #   make test-agent   model-in-the-loop test; needs OPENAI_BASE_URL or ANTHROPIC_API_KEY
 #   make test-jail    nsjail test; Linux with nsjail installed
 #   make SGX=0        also generate a Gramine manifest (gramine-direct)
 #   make SGX=1        also sign for SGX (gramine-sgx)      [untested]
-#   make clean
+#   make clean        remove build/
+#
+# `make hypervm` (or any other program name) builds that one program.
 
 CC      ?= cc
 CFLAGS  += -std=c99 -Wall -Wextra -pedantic -D_DEFAULT_SOURCE -D_DARWIN_C_SOURCE
 LDFLAGS +=
+BUILD   ?= build
 
 ifeq ($(DEBUG),1)
   CFLAGS += -Og -g
@@ -22,28 +25,35 @@ else
 endif
 
 PROGRAMS = hypervm vmexec vmclient hyper-python hyper-rust
+BINS     = $(addprefix $(BUILD)/,$(PROGRAMS))
 
-.PHONY: all test test-agent test-jail clean distclean
+.PHONY: all test test-agent test-jail clean distclean $(PROGRAMS)
 
 ifeq ($(SGX),1)
-all: $(PROGRAMS) hypervm.manifest.sgx hypervm.sig
+all: $(BINS) $(BUILD)/hypervm.manifest.sgx $(BUILD)/hypervm.sig
 else ifeq ($(SGX),0)
-all: $(PROGRAMS) hypervm.manifest
+all: $(BINS) $(BUILD)/hypervm.manifest
 else
-all: $(PROGRAMS)
+all: $(BINS)
 endif
 
-hypervm:      hypervm.o      vmutils.o
-vmexec:       vmexec.o       vmutils.o
-vmclient:     vmclient.o     vmutils.o
-hyper-python: hyper-python.o vmutils.o
-hyper-rust:   hyper-rust.o   vmutils.o
+$(BUILD)/hypervm:      $(BUILD)/hypervm.o      $(BUILD)/vmutils.o
+$(BUILD)/vmexec:       $(BUILD)/vmexec.o       $(BUILD)/vmutils.o
+$(BUILD)/vmclient:     $(BUILD)/vmclient.o     $(BUILD)/vmutils.o
+$(BUILD)/hyper-python: $(BUILD)/hyper-python.o $(BUILD)/vmutils.o
+$(BUILD)/hyper-rust:   $(BUILD)/hyper-rust.o   $(BUILD)/vmutils.o
 
-$(PROGRAMS):
+$(BINS):
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)
 
-%.o: %.c vmutils.h hypervm.h
+$(BUILD)/%.o: %.c vmutils.h hypervm.h | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+$(BUILD):
+	mkdir -p $@
+
+# `make hypervm` builds build/hypervm
+$(PROGRAMS): %: $(BUILD)/%
 
 test: all
 	sh test/smoke.sh
@@ -56,20 +66,22 @@ test-jail: all
 
 # --- Gramine / SGX -----------------------------------------------------------
 # Carried over from the original project; not exercised since the rewrite.
-# See README.md "Status".
+# See README.md "Status".  The manifest names the program as `file:hypervm`,
+# relative to the working directory, so run Gramine from build/:
+#   cd build && gramine-direct hypervm ...
 
-hypervm.manifest: hypervm.manifest.template
+$(BUILD)/hypervm.manifest: hypervm.manifest.template | $(BUILD)
 	gramine-manifest -Dlog_level=$(GRAMINE_LOG_LEVEL) $< $@
 
 # gramine-sgx-sign produces both the .sig and .manifest.sgx; the intermediate
 # target keeps `make -j` from running it twice.
-hypervm.sig hypervm.manifest.sgx: sgx_sign
+$(BUILD)/hypervm.sig $(BUILD)/hypervm.manifest.sgx: sgx_sign
 	@:
 .INTERMEDIATE: sgx_sign
-sgx_sign: hypervm.manifest hypervm
-	gramine-sgx-sign --manifest $< --output $<.sgx
+sgx_sign: $(BUILD)/hypervm.manifest $(BUILD)/hypervm
+	cd $(BUILD) && gramine-sgx-sign --manifest hypervm.manifest --output hypervm.manifest.sgx
 
 clean:
-	$(RM) *.o $(PROGRAMS) *.manifest *.manifest.sgx *.sig *.token
+	$(RM) -r $(BUILD)
 
 distclean: clean

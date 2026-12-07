@@ -25,7 +25,7 @@ Python VM.  A 200-line Python client.  Builds on Linux and macOS.
     make test-agent                             # model-in-the-loop test; needs a model (see Tests)
     make test-jail                              # nsjail test; needs Linux and nsjail
 
-    ./hypervm /tmp/hypervm.sock ./vmexec . &    # start a node on a local socket
+    build/hypervm /tmp/hypervm.sock build/vmexec build &    # start a node on a local socket
     python3 client/hypervm.py /tmp/hypervm.sock 'print("hello")'
     python3 sample/agent.py /tmp/hypervm.sock   # a scripted agent loop
 
@@ -77,7 +77,8 @@ OpenAI-compatible endpoint (Ollama, LM Studio) from the environment.
 | `-j` (vmexec)   | off     | nsjail config.  Runs each program in a jail.  Linux only.  See `jail/`. |
 
 `ADDRESS` is a Unix socket path or `host:port`.
-`VMDIR` holds the VM executables, named `hyper-<name>`.  `.` works after `make`.
+`VMDIR` holds the VM executables, named `hyper-<name>`.  `make` puts
+every program it builds in `build/`, so `build` works.
 `CODEDIR` holds stored and temporary code.  Default `/tmp/hypervm-code`.
 
 The container in `sample/` is the recommended shape.  hypervm starts as

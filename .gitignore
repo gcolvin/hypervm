@@ -1,13 +1,5 @@
+build/
 *.o
-hypervm
-vmexec
-vmclient
-hyper-python
-hyper-rust
-*.manifest
-*.manifest.sgx
-*.sig
-*.token
 __pycache__/
 .idea/
 .DS_Store

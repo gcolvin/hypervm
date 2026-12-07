@@ -5,6 +5,7 @@ set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 command -v nsjail >/dev/null 2>&1 || { echo "skip: nsjail not installed"; exit 0; }
 [ "$(uname)" = Linux ] || { echo "skip: nsjail is Linux only"; exit 0; }
+BIN=$HERE/build
 TMP=$(mktemp -d /tmp/hypervm-jail-XXXXXX)
 SOCK=$TMP/sock
 fails=0
@@ -15,10 +16,10 @@ trap cleanup EXIT
 # config's --bindmount_ro from the command line is per-run, so instead point
 # the jail at a copy under a path we control by overriding with a tiny cfg
 cp "$HERE/jail/nsjail.cfg" "$TMP/nsjail.cfg"
-mkdir -p "$TMP/vms" && cp "$HERE/hyper-python" "$TMP/vms/"
+mkdir -p "$TMP/vms" && cp "$BIN/hyper-python" "$TMP/vms/"
 sed -i "s|src: \"/hypervm/vms\"|src: \"$TMP/vms\"|" "$TMP/nsjail.cfg"
 
-"$HERE/hypervm" "$SOCK" "$HERE/vmexec" -t 5 -j "$TMP/nsjail.cfg" "$HERE" "$TMP/code" >"$TMP/server.log" 2>&1 &
+"$BIN/hypervm" "$SOCK" "$BIN/vmexec" -t 5 -j "$TMP/nsjail.cfg" "$BIN" "$TMP/code" >"$TMP/server.log" 2>&1 &
 SRV=$!
 i=0; while [ ! -S "$SOCK" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 [ -S "$SOCK" ] || { echo "FAIL: server did not start"; cat "$TMP/server.log"; exit 1; }
