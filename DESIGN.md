@@ -6,10 +6,12 @@ built, its protocol text moves to PROTOCOL.md and the section says so.
 
 ## 1. What this is
 
-hypervm is one rule of the rho calculus, made to run: the comm rule
+hypervm is the comm rule of the rho calculus, made to run:
 `for(y <- x){ P } | x!(Q) → P{@Q/y}` with `P = *y`.  A request arrives
-on the node's name; the program it carries runs.  Everything else in
-hypervm is framing for that rule or walls around it.
+on the node's name; the program it carries runs.  The parallel rule is
+the fork, and the congruence laws hold by construction (2.1).
+Everything else in hypervm is framing for the comm rule or walls
+around it.
 
 This file says what it takes for hypervm to be the calculus rather than
 one rule of it.  Three changes, in order, each small:
@@ -56,6 +58,30 @@ After sections 4 to 6 the loose and missing rows read: a stored
 program's name is its quote's hash and a run's is fresh (4, 7); the
 bound name is also the node and the self (5); equivalence is byte
 equality (4); and replication is 5.8.
+
+### 2.1 The other rules
+
+The calculus has three reduction rules, two name-equivalence rules,
+the congruence laws, and a substitution.  Against the node:
+
+| Rule                           | Says                                                  | In hypervm |
+|--------------------------------|-------------------------------------------------------|------------|
+| COMM                           | `x₀ ≡ₙ x₁ ⇒ for(y <- x₀){ P } \| x₁!(Q) → P{@Q/y}`     | a request on the socket, and vmexec |
+| substitution of a dropped name | `(*y){@Q/y} = Q`                                      | vmexec writes the body to a file and execs the interpreter on it; this is where `P = *y` comes from |
+| substitution under a quote     | `(@P){@Q/y} = @(P{@Q/y})`: a received name can be plugged into a quote before it is sent on | not the node's.  A program builds a new program as text in its own language and sends that.  The node rewrites no terms; to it a quote is bytes |
+| PAR                            | `P → P′ ⇒ P \| Q → P′ \| Q`                            | fork per connection, up to `-n`: one run never waits for another |
+| EQUIV                          | reduce up to structural congruence                    | holds by construction, mostly (the next three rows) |
+| `P \| 0 ≡ P`                   | a finished process leaves nothing                     | a `POST` deletes its file and a mailbox dies with its run.  A `PUT` leaves a quote, which is a persistent send, not `0` |
+| `P \| Q ≡ Q \| P`, associativity | order of composition does not matter               | connections are independent of each other and of arrival order, modulo the cap and a shared budget |
+| alpha-equivalence              | bound names can be renamed                            | the bound name of a `POST` is its `code-path`, used only as a basename; by hash there is no name to rename |
+| quote-drop, `@*x ≡ₙ x`         | quoting a running name gives the name back            | a running program's `argv[1]` is the quote it was started from |
+| name equivalence, `P ≡ Q ⇒ @P ≡ₙ @Q` | COMM's side condition uses it                   | string equality: the socket path, the file name.  Section 4 |
+
+So: hypervm is COMM with its substitution, and PAR, with the
+congruence laws holding by construction.  What it lacks is name
+equivalence beyond strings.  Substitution under quotes is the
+program's language's job, not the node's, which is consistent with the
+VM running what it is handed.
 
 ## 3. What stays outside the calculus
 
