@@ -26,6 +26,9 @@ one rule of it.  Three changes, in order, each small:
 
 About 300 lines of C, 100 of Python, and some jail configuration.  Two
 lines change in `hypervm.c`.  Nothing changes in the node manager.
+Appendix A reads the same design against the Actor model, which draws
+its line in a different place and asked for two small additions
+(4.1 and `self` in 5.3).
 
 The notation is Rholang's: `x!(P)` sends the process `P` on the name
 `x`; `for(y <- x){ Q }` receives on `x` and runs `Q` with `y` bound to
@@ -128,9 +131,33 @@ handle for its store and nothing else.
 A hash is 64 hex characters; a self-name (section 5) is 32.  The length
 tells the two kinds of name apart.
 
+### 4.1 Identities: mutable names
+
+A hash names a quote and cannot change.  The Actor model (Appendix A)
+needs the other kind of name: an identity that stays the same while
+its behavior changes.  An **identity** is 32 hex characters, minted by
+whoever creates it, like a self-name, so that holding it is the only
+way to use it.  `CODEDIR/<identity>` is a symbolic link to a hash.
+
+- `PUT <identity>` stores the body under its hash and binds the
+  identity to it, by atomic rename over the link.  Rebinding is
+  *become*.  `PUT -` stores without binding.
+- `GET <identity>` runs what the identity is bound to now.
+- `SEND <identity>` runs what it is bound to with the message as stdin,
+  and answers `202`: an actor receiving a message.
+- Runs on one identity are serialized: vmexec holds a lock on the link
+  for the run's duration, so a run that rebinds its own identity cannot
+  race another.  One message at a time per actor is the Actor model's
+  rule, and it costs one `flock`.
+
+An identity is not a rho name: it carries no quote and nothing can be
+computed from it.  It is an address.  The store holds both kinds, and
+the length and the link tell them apart.
+
 Cost: ~120 lines of SHA-256 in `vmutils.c`, so the no-dependencies rule
 holds; ~30 lines in `vmexec.c` where the code file is named (`main`,
-the `PUT` branch); the client's `put()` returns the name.
+the `PUT` branch); ~20 lines for identities; the client's `put()`
+returns the name.
 
 ## 5. Names in scope
 
@@ -157,6 +184,7 @@ The program learns its names from the environment:
 HYPERVM_SELF=<self-name>
 HYPERVM_NODE=<path of the node's socket>
 HYPERVM_MAILBOX=<path of the mailbox directory>
+HYPERVM_PARENT=<the creator's self-name, when created with from>
 ```
 
 Inside the jail the socket is bind-mounted at `/node` and the mailbox,
@@ -211,6 +239,15 @@ holding one is the proof.
 `from` on a `POST` or `GET` makes the new run a child of the sender,
 which is what section 6 needs.  `from` on a `SEND` tells the receiver
 whom to answer.
+
+A creator that wants to talk to its child needs the child's name at
+once, not in the Result when the child is done.  So a `POST` or `GET`
+may carry `self: <name>`, 32 hex characters minted by the creator; the
+new run takes that name if it is unused, else `409`.  Without the
+header vmexec mints one and reports it in the Result.  A run created
+with `from` finds its parent's name in `HYPERVM_PARENT`.  The mailbox
+exists before the program starts, so a message sent to a child the
+moment it is created is waiting when the child first looks.
 
 ### 5.4 The runtime library
 
@@ -367,6 +404,8 @@ Cost: ~30 lines in `vmexec.c` and some nsjail configuration.
 | 6 | Long-lived receivers                  | None.  A server is stored code the node runs once per message.                              | The node's accept loop is the persistent receive; every process stays finite. |
 | 7 | Who may send to a name                | Whoever holds it.                                                                            | Names are capabilities, as in the calculus.  The jail is what makes them so. |
 | 8 | Cross-node sends                      | Not hypervm's.  The manager's socket may be mounted in; hypervm does not know what it is.    | The VM knows nothing of the address space. |
+| 9 | When a creator learns its child's name | At creation: the creator mints it and sends it as `self`; the child learns its parent from `HYPERVM_PARENT`. | An actor that creates another holds its address at once. |
+| 10 | Behavior that changes under a stable name | An identity: a capability name bound to a quote by a link; `PUT` rebinds it, which is *become*; runs on one identity are serialized. | The Actor model's address is identity, not content.  The store holds both kinds. |
 
 ## 8. The issues, and where each lands
 
@@ -391,13 +430,16 @@ Each step leaves the node working and tested, and moves its protocol
 text into PROTOCOL.md.
 
 1. **Names that are quotes.**  SHA-256; `PUT` by hash; `location`;
-   the client.  Tests: `PUT` then `GET` by hash; `GET` of a hash not
-   held; two `PUT`s of one program.  ~150 lines.
-2. **Names in scope.**  Self-names, mailboxes, `SEND`, `from`, the
-   mounts, the environment, the runtime library.  Tests: a program that
-   runs a child and reads its Result; a program that sends to a sibling
-   that receives; `SEND` to a dead name; `from` that does not check.
-   ~150 lines of C, ~60 of Python.
+   identities; the client.  Tests: `PUT` then `GET` by hash; `GET` of a
+   hash not held; two `PUT`s of one program; `PUT` an identity, rebind
+   it, `GET` runs the new one; two `SEND`s to one identity run in
+   turn.  ~170 lines.
+2. **Names in scope.**  Self-names, mailboxes, `SEND`, `from`, `self`,
+   the mounts, the environment, the runtime library.  Tests: a program
+   that runs a child and reads its Result; a creator that names its
+   child and sends to it before it starts; a program that sends to a
+   sibling that receives; `SEND` to a dead name; `from` that does not
+   check.  ~160 lines of C, ~60 of Python.
 3. **Budgets that divide.**  The run record, `budget`, the clamping,
    the Result's report; nested cgroups under the jail.  Tests: a child
    cannot outlive its parent; CPU given is CPU gone; a fan-out that
@@ -412,26 +454,30 @@ price by it.
 
 ### Methods
 
-- `PUT`: write the code to `<codedir>/<sha256 of the code>`.  Reply
-  `202` with `location: <that name>`.  The `code-path` is ignored;
-  send `-`.
-- `GET <name>`: run `<codedir>/<name>`.  `404` if the node does not
-  hold it; send the code with `POST`, or `PUT` it first.
-- `SEND <name>`: deliver the body to the mailbox of the live run named.
-  Reply `202` with `location: <message name>`; `404` if no such run.
+- `PUT -`: write the code to `<codedir>/<sha256 of the code>`.  Reply
+  `202` with `location: <that name>`.
+- `PUT <identity>`: the same, and bind the identity to that name.
+  Rebinding is allowed; runs on the identity are serialized.
+- `GET <name>`: run `<codedir>/<name>`, following a link.  `404` if the
+  node does not hold it; send the code with `POST`, or `PUT` it first.
+- `SEND <name>`: to a live run, deliver the body to its mailbox; to an
+  identity, run what it is bound to with the body as stdin.  Reply
+  `202` with `location: <message name>`; `404` if neither.
 
 ### Headers
 
 | Field    | Methods            | Meaning |
 |----------|--------------------|---------|
 | `from`   | any                | The sender's self-name.  `400` if it names no live run.  On `POST` and `GET`, the new run is a child of the sender.  On `SEND`, kept in the message for the receiver. |
+| `self`   | `POST`, `GET`      | The name the new run takes, 32 hex characters minted by the creator.  `409` if in use.  Absent: vmexec mints one. |
 | `budget` | `POST`, `GET`      | `wall=<s> cpu=<s> mem=<MiB> procs=<n>`, any subset.  Clamped to the node's limits, or with `from` to the parent's remaining. |
 
 ### Names
 
 A stored program's name is the SHA-256 of its bytes, 64 hex characters.
-A run's name is 32 hex characters, random.  A message's name is the
-SHA-256 of its file, 64 hex characters.
+A run's name and an identity are 32 hex characters, minted at random;
+a run's is a directory in `CODEDIR`, an identity a link.  A message's
+name is the SHA-256 of its file, 64 hex characters.
 
 ### The mailbox
 
@@ -441,9 +487,10 @@ the `SEND` request's headers and body without its request line.
 
 ### What the program sees
 
-The environment holds `HYPERVM_SELF`, `HYPERVM_NODE` and
-`HYPERVM_MAILBOX`.  Under `-j` the node's socket is at `/node`, the
-mailbox at `/self` (read-write), and the runtime library at `/vms/lib`.
+The environment holds `HYPERVM_SELF`, `HYPERVM_NODE`, `HYPERVM_MAILBOX`
+and, for a run created with `from`, `HYPERVM_PARENT`.  Under `-j` the
+node's socket is at `/node`, the mailbox at `/self` (read-write), and
+the runtime library at `/vms/lib`.
 
 ### Reply: JSON mode
 
@@ -452,3 +499,55 @@ Two fields join the Result: `"self"`, the run's name, and
 totals may follow once the cgroup provides them; which fields is
 decided when it is built.  `"budget"` reports what was granted:
 `{"wall": <s>, "cpu": <s>, "mem": <MiB>, "procs": <n>}`.
+
+## Appendix A: the actor reading
+
+The Actor model (Hewitt 1973; Agha 1986) draws its line in a different
+place from rho.  In rho a name is content, a quoted process, and any
+number of processes may receive on it.  In the Actor model an address
+is identity, unforgeable and stable while the actor's behavior
+changes, and exactly one actor receives at it.  On receiving a message
+an actor may send messages to addresses it holds, create actors, and
+designate its behavior for the next message (*become*).  It may send
+only to addresses it created, was sent, or is (locality).  Delivery is
+guaranteed and unordered, one message at a time per actor, and an
+actor lives until it stops itself.
+
+hypervm has one name of each kind: a stored program's hash is a rho
+name, a self-name or an identity is an actor address.
+
+| Actor model | hypervm, with this design | fit |
+|---|---|---|
+| an actor: address, mailbox, behavior | a live run: self-name, mailbox, its program.  The node itself is a factory actor: constant behavior, one actor created per message | good |
+| an actor with constant behavior | a stored program run per message (5.5): immortal while the node holds it | good |
+| an actor whose behavior changes | an identity bound to a quote (4.1); *become* is rebinding | good |
+| address: unforgeable, held only by those told it | a self-name or identity: 128 random bits; the jail makes it unforgeable in practice | exact |
+| mailbox: asynchronous, buffered | the directory; the node's accept queue | exact |
+| message | a request: body and headers | exact |
+| the customer: a reply-to address in the message | `from` | exact; Hewitt's word for it |
+| send | `SEND`, `POST`, `GET` to a name | exact |
+| create, holding the new address at once | `POST` with `self`; the child holds `HYPERVM_PARENT` | exact |
+| locality | the jail's scoping | exact |
+| one message at a time per actor | a live run: the program's choice; an identity: serialized by vmexec; a stored program: fresh concurrent runs, fine while it has no state | ok |
+| guaranteed delivery, eventually | `404` to a dead run; stored programs and identities while the node is up | partial |
+| immortal unless it stops itself | a run dies at its budget; stored code and identities are immortal | partial |
+| no first-class channels | the socket and every mailbox have one receiver, which is actor-like.  Across nodes a content name has many receivers and the manager picks one: a rho channel, routed by the address layer | both |
+
+Three things this reading exposed:
+
+1. **Creation hands back the address.**  A creator that wants to talk
+   to its child needs the child's name at once; hence `self` and
+   `HYPERVM_PARENT` (5.3, decision 9).
+2. **Become needs a mutable name.**  A hash cannot change; an identity
+   can be rebound; hence 4.1 and decision 10.  An actor is then an
+   identity bound to a quote: a message runs the quote; the run may
+   `PUT` its successor, with its state written into the text, and
+   rebind.  That is Agha's functional actor: a behavior applied to a
+   message yields messages, creations, and the next behavior.
+   Serialization per identity is what keeps two messages from racing
+   on the rebind.
+3. **Mortality is the real difference.**  Actors live until they
+   choose to stop; runs live for their budget.  The immortal actor here
+   is stored code, stateless by itself and stateful through *become*.
+   It is the same answer section 6 gave rho: the walls show through in
+   one place, lifetime, and nowhere else.
