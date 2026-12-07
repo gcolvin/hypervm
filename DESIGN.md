@@ -52,6 +52,11 @@ code and data are the same stuff, and so is the address space.
 | scoping                          | the jail: no names but stdin, stdout, stderr and its code  | exact with `-j` |
 | replication from inside          | a running program cannot cause another run                 | missing |
 
+After sections 4 to 6 the loose and missing rows read: a stored
+program's name is its quote's hash and a run's is fresh (4, 7); the
+bound name is also the node and the self (5); equivalence is byte
+equality (4); and replication is 5.8.
+
 ## 3. What stays outside the calculus
 
 The calculus has no cost, no address and no envelope.  Three things in
@@ -228,6 +233,19 @@ filesystem and can list `CODEDIR`, so it can read every mailbox.
 Names are capabilities only under the jail.  README "Security boundary"
 already says that programs can see each other without `-j`; this
 sharpens it.
+
+### 5.8 Replication
+
+Rho has no replication primitive.  The paper derives `!P` from
+reflection: a process receives its own quote, runs a copy, and sends
+the quote on again.  In hypervm the quote is already in hand, since a
+program's own code file is `argv[1]`.  With the node's name in scope,
+`node!(@me)` is replication, one copy per send.  It differs from the
+calculus in one way: `!P` there is unbounded, and here each copy is
+paid for from the budget of section 6, so it is as many copies as the
+budget allows.  That is the one place the walls show through into the
+calculus, and it is the right place.  Replication is not a fourth
+change; it is what this section gives and section 6 bounds.
 
 Cost: ~70 lines in `vmexec.c` (the method in `parse_request`, the
 mailbox, the write and the cleanup), ~20 lines for the mounts and the
