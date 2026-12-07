@@ -198,6 +198,8 @@ Found on the way and fixed here: vmexec created the code directory and
 file with a 077 umask, so a node started as root (the container case)
 could not run anything.  `make test` as root now passes.
 
+The manager is capped in this form as of 6 December 2026.
+
 Possible, not scheduled: a `bench/` script that times a trivial program
 under each configuration (bare, limits, nsjail, container; JSON and
 streaming; Python and Rust) and at N concurrent requests, producing a
