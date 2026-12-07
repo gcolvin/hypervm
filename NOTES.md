@@ -30,7 +30,10 @@ was narrower and had two parts:
    next process over or another machine.  `archive/neurodes` is where
    this started: a relay that reads a message, transforms it with code
    carried in the message, and forwards it -- the inter-node half of the
-   picture.  It never got past pseudocode.
+   picture.  It never got past pseudocode.  It stays in the archive
+   until the communication design exists; whatever of it proves useful
+   will be rewritten in C, like everything else that runs on the node
+   (decided 6 December 2026).
 
 Part 2 needed decisions that only the network's designers could make
 (address space, packet format, resource accounting, composition
