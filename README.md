@@ -16,8 +16,14 @@ reports what happened.
                         connection cap          setrlimit, timeout,      as an unprivileged user,
                                                 capture, JSON reply      optionally in nsjail
 
-About 1000 lines of C99.  No dependencies beyond POSIX; python3 for the
-Python VM.  A 200-line Python client.  Builds on Linux and macOS.
+A program the node runs can itself send programs to the node, name
+and message other runs, and receive messages on a name of its own,
+within a budget it inherits from whatever started it.  The calculus
+behind that is in [DESIGN.md](DESIGN.md).
+
+About 1600 lines of C99.  No dependencies beyond POSIX; python3 for the
+Python VM.  A 400-line Python client and runtime library.  Builds on
+Linux and macOS.
 
 ## Quick start
 
@@ -49,10 +55,34 @@ r.ok, r.exit, r.stdout, r.stderr                # True, 0, "HI\n", ""
 r.timed_out, r.cpu_limit                        # False, False
 ```
 
-`run` sends code and stdin, waits, and returns a `Result`.
-`put` stores code on the node.  `get` runs stored code.
-`stream` yields output as it arrives, with the socket as the program's
-stdin and stdout.
+`run` sends code and stdin, waits, and returns a `Result`, which also
+carries the run's name (`self`), how many runs it started
+(`children`) and what it was granted (`budget`).  `put` stores code
+on the node and returns its name, the hash of its bytes; `get` runs
+stored code.  `put(code, identity=name)` binds a name you minted to
+the code, and `send(name, message)` runs it with the message as
+stdin: an actor.  `stream` yields output as it arrives, with the socket
+as the program's stdin and stdout.
+
+The same module is the runtime library inside a program the node runs:
+
+```python
+import hypervm                                  # on the path, from lib/ beside the VM
+
+hypervm.self(), hypervm.parent()                # my name; who started me
+child = hypervm.spawn("import hypervm\nprint(hypervm.receive(timeout=5).text)")
+hypervm.send(child.name, "hello")               # waiting when the child first looks
+child.result().stdout                           # "hello\n"
+hypervm.run(code, budget={"cpu": 2})            # a child run, out of my budget
+msg = hypervm.receive(timeout=5)                # the next message on my name
+msg = hypervm.receive(other_name)               # or on any name I hold
+```
+
+Names are capabilities: a run or an identity is 32 random hex
+characters, and a program can use only the names it was given or
+minted.  A child's budget comes out of its parent's, so a tree of runs
+lives inside what the outer request bought.  PROTOCOL.md "Names" and
+"Budgets" say exactly how.
 
 `sample/agent.py` shows the loop a framework runs: make code, run it,
 read the `Result`, send a traceback back, try again.  `sample/llm_agent.py`
@@ -75,11 +105,19 @@ OpenAI-compatible endpoint (Ollama, LM Studio) from the environment.
 | `-r` (vmexec)   | 10 s    | Time a client has to send its request.  Then `408`. |
 | `-u` (vmexec)   | nobody  | User to run programs as, when hypervm starts as root. |
 | `-j` (vmexec)   | off     | nsjail config.  Runs each program in a jail.  Linux only.  See `jail/`. |
+| `-g` (vmexec)   | off     | The jail has cgroups: a run's memory and process budget bound its whole subtree. |
+
+`-t -c -m -p` are the budget of a request that names none, and the
+most a request may ask for.  A run that starts another gives it part
+of its own budget (PROTOCOL.md "Budgets").
 
 `ADDRESS` is a Unix socket path or `host:port`.
 `VMDIR` holds the VM executables, named `hyper-<name>`.  `make` puts
 every program it builds in `build/`, so `build` works.
-`CODEDIR` holds stored and temporary code.  Default `/tmp/hypervm-code`.
+`CODEDIR` holds stored code, the mailboxes of live runs, and temporary
+files.  Default `/tmp/hypervm-code`.  It is made mode `0711`: a
+program that holds a name can open what it names, and none can list
+the directory.
 
 The container in `sample/` is the recommended shape.  hypervm starts as
 root so that each program can be confined.  The server itself touches
@@ -104,8 +142,11 @@ only the socket and the code directory.
     {"exit": 0, "signal": 0, "timed_out": false, "cpu_limit": false,
      "stdout": "hi\n", "stderr": "", "truncated": false}
 
-`POST` runs the body now.  `PUT` stores it.  `GET` runs what was stored.
-`accept: text/plain` selects streaming mode instead of JSON.
+`POST` runs the body now.  `PUT -` stores it under its hash.  `GET
+<hash>` runs what was stored.  `PUT <identity>` binds a name to it.
+`SEND <name>` delivers a message to a live run's mailbox, or runs what
+an identity is bound to.  `accept: text/plain` selects streaming mode
+instead of JSON.
 
 `curl` works:
 
@@ -134,9 +175,15 @@ send what.  The `hypercycle` header passes through to the program
 untouched; it is the framework's envelope.
 
 Without `-j`, programs share the host's filesystem and network, and can
-see each other.  For hostile multi-tenant use beyond what nsjail gives,
-run one node per tenant, or wrap the node in gVisor, Firecracker, or
+see each other; without `-j` or `-u`, they are the node's own user and
+can list `CODEDIR`, so the names and budgets of PROTOCOL.md are
+advisory.  For hostile multi-tenant use beyond what nsjail gives, run
+one node per tenant, or wrap the node in gVisor, Firecracker, or
 whatever is current.
+
+A program that reaches the node's socket from inside reaches hypervm,
+not whatever framework stands in front of it: no gate and no price.
+What bounds it is the budget it inherited.
 
 ## VMs
 
@@ -162,7 +209,7 @@ project (NOTES.md) returns.
 
 | Command           | Needs                         | What it checks |
 |-------------------|-------------------------------|----------------|
-| `make test`       | python3                       | 26 deterministic cases: both reply modes, stdin, exit and stderr reporting, every limit, the connection cap, request validation. |
+| `make test`       | python3                       | 48 deterministic cases: both reply modes, stdin, exit and stderr reporting, storing by hash, identities, names and mailboxes (a program that runs, names and messages children; two receivers on one name), budgets that divide, every limit, the connection cap, request validation. |
 | `make test-agent` | a model (`OPENAI_BASE_URL` or `ANTHROPIC_API_KEY`) | A real model writes programs for four tasks with known answers; the node runs them; the test checks the answers.  A fifth task must either be stopped by the node or come out right.  Reports whether the retry loop fired. |
 | `make test-jail`  | Linux, nsjail                 | A jailed program cannot read host files, open a socket, see other processes, or write outside `/tmp`, and is still killed at the limits. |
 
@@ -182,8 +229,10 @@ Known gaps:
 
 1. `RLIMIT_AS` is skipped on macOS; it breaks dyld.  CPU and wall-clock
    limits still apply.  Use the Linux container for memory limits.
-2. Limits are node policy, set on the command line.  A request cannot
-   ask for smaller limits.
+2. Without `-j -g`, memory and processes divide by accounting only:
+   `RLIMIT_AS` is per process and `RLIMIT_NPROC` per user.  The budget
+   a child is granted bounds what it may give on, not what the kernel
+   lets it use.  CPU and wall clock are enforced per run.
 3. JSON mode buffers output to the end.  Use streaming mode to watch a
    long-running program.
 4. One process per connection.  Fine to a few hundred concurrent

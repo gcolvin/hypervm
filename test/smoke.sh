@@ -2,7 +2,8 @@
 # Smoke test for hypervm.  Run from the repo root after `make`:  sh test/smoke.sh
 #
 # Starts a server on a local socket with short limits and exercises JSON
-# mode (the default), streaming mode, PUT+GET, the resource limits, the
+# mode (the default), streaming mode, PUT+GET by hash, identities, names
+# (self, mailboxes, SEND, from), budgets, the resource limits, the
 # connection cap, request validation, and Rust if rustc exists.
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -17,8 +18,9 @@ fails=0
 cleanup() { kill "$SRV" 2>/dev/null; wait "$SRV" 2>/dev/null; rm -rf "$TMP"; }
 trap cleanup EXIT
 
-# -t 3 wall, -c 2 cpu, -m 256 MB, -p 8 procs, -r 2 s to receive, cap 4 connections
-"$BIN/hypervm" -n 4 "$SOCK" "$BIN/vmexec" -t 3 -c 2 -m 256 -p 8 -r 2 "$BIN" "$CODE" >"$LOG" 2>&1 &
+# -t 3 wall, -c 20 cpu (trees of runs divide it), -m 256 MB, -p 32 procs,
+# -r 2 s to receive, cap 8 connections (trees of runs hold several)
+"$BIN/hypervm" -n 8 "$SOCK" "$BIN/vmexec" -t 3 -c 20 -m 256 -p 32 -r 2 "$BIN" "$CODE" >"$LOG" 2>&1 &
 SRV=$!
 i=0; while [ ! -S "$SOCK" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
 [ -S "$SOCK" ] || { echo "FAIL: server did not start"; cat "$LOG"; exit 1; }
@@ -129,14 +131,112 @@ out=$(printf 'one\ntwo\n' | "$BIN/vmclient" "$SOCK" "$TMP/thru.http" 2>"$TMP/err
 check "stream: stdin/stdout through socket" "ONE
 TWO" "$out"
 
-# ---- PUT / GET --------------------------------------------------------------
+# ---- PUT / GET by hash, identities ------------------------------------------
 
-request PUT keep.py python 'print("stored")
+request PUT - python 'print("stored")
 ' >"$TMP/put.http"
+HASH=$(printf 'print("stored")\n' | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')
 check "put: 202"            "HTTP/1.1 202 Accepted" "$(send "$TMP/put.http" | head -1 | tr -d '\r')"
-check "put: file present"   "keep.py" "$(ls "$CODE")"
-request GET keep.py python "" >"$TMP/get.http"
+check "put: location is the hash" "location: $HASH" "$(send "$TMP/put.http" | sed -n 2p | tr -d '\r')"
+check "put: file named by hash" "$HASH" "$(ls "$CODE")"
+request GET "$HASH" python "" >"$TMP/get.http"
 check "get: runs stored code" "stored" "$(send "$TMP/get.http" | sed '1,/^\r$/d' | field stdout)"
+request GET 0000000000000000000000000000000000000000000000000000000000000000 python "" >"$TMP/get0.http"
+check "get: unknown hash is 404" "HTTP/1.1 404 Not Found" "$(send "$TMP/get0.http" | head -1 | tr -d '\r')"
+request PUT keep.py python 'print("stored")
+' >"$TMP/putname.http"
+check "put: a chosen name is refused" "HTTP/1.1 400 Bad Request" "$(send "$TMP/putname.http" | head -1 | tr -d '\r')"
+
+# an identity: a name bound to a hash, rebindable, one run at a time
+python3 - "$SOCK" "$HERE/client" "$CODE" "$TMP" <<'PY' >"$TMP/names.out" 2>&1
+import sys, os, time, threading, json
+sock, client, codedir, tmp = sys.argv[1:5]
+sys.path.insert(0, client)
+from hypervm import HyperVM, HyperVMError, mint
+fails = 0
+def check(name, expected, actual):
+    global fails
+    if expected == actual: print("ok   " + name)
+    else: print("FAIL " + name); print("  expected: %r" % (expected,)); print("  actual:   %r" % (actual,)); fails += 1
+vm = HyperVM(sock)
+ident = mint()
+code1 = 'import sys; print("first", sys.stdin.read().strip())\n'
+code2 = 'import sys; print("second", sys.stdin.read().strip())\n'
+h1 = vm.put(code1, identity=ident)
+check("identity: bound to the hash", h1, os.readlink(os.path.join(codedir, ident)))
+check("identity: get runs it", "first a", vm.get(ident, "a").stdout.strip())
+vm.put(code2, identity=ident)
+check("identity: rebind (become)", "second b", vm.get(ident, "b").stdout.strip())
+# SEND to an identity runs it with the message as stdin, one at a time
+log = os.path.join(tmp, "actor.log"); open(log, "w").close(); os.chmod(log, 0o666)
+actor = ('import sys, time\nd = sys.stdin.read().strip()\n'
+         'open(%r, "a").write("start " + d + "\\n"); time.sleep(0.4); open(%r, "a").write("end " + d + "\\n")\n') % (log, log)
+vm.put(actor, identity=ident)
+ts = [threading.Thread(target=vm.send, args=(ident, "m%d" % i)) for i in (1, 2)]
+[t.start() for t in ts]; [t.join() for t in ts]
+time.sleep(1.5)
+lines = open(log).read().split("\n")[:4]
+check("identity: SEND runs it, in turn", ["start", "end", "start", "end"], [l.split()[0] for l in lines])
+check("identity: both messages ran", ["m1", "m2"], sorted(set(l.split()[1] for l in lines)))
+
+# names: self, children, mailboxes, from
+r = vm.run('print("x")')
+check("names: a run has a self-name", 32, len(r.self))
+check("names: the Result reports the budget", {"wall": 3, "cpu": 20, "mem": 256, "procs": 32}, r.budget)
+r = vm.run('import hypervm, os\nprint(hypervm.self() == os.environ["HYPERVM_SELF"], hypervm.parent())\n', self_name="a" * 32)
+check("names: self header names the run", "a" * 32, r.self)
+check("names: the program knows its name", "True None", r.stdout.strip())
+try:
+    vm.run("print(1)", self_name=ident); check("names: self in use is 409", "409", "no error")
+except HyperVMError as e:
+    check("names: self in use is 409", "HTTP/1.1 409 Conflict", e.status)
+try:
+    vm.send(mint(), b"x"); check("names: SEND to a dead name is 404", "404", "no error")
+except HyperVMError as e:
+    check("names: SEND to a dead name is 404", "HTTP/1.1 404 Not Found", e.status)
+try:
+    HyperVM(sock, sender=mint()).run("print(1)"); check("names: from that is no run is 400", "400", "no error")
+except HyperVMError as e:
+    check("names: from that is no run is 400", "HTTP/1.1 400 Bad Request", e.status)
+
+# a program runs a child, names one and sends to it first, siblings talk,
+# and two runs receive on one name
+r = vm.run("""import hypervm
+r = hypervm.run("print(6*7)")
+print(r.stdout.strip(), r.self != hypervm.self())
+c = hypervm.spawn("import hypervm\\nm = hypervm.receive(timeout=2)\\nprint(m.text, m.sender == hypervm.parent())")
+hypervm.send(c.name, "hello child")
+print(c.result().stdout.strip())
+a = hypervm.spawn("import hypervm\\nm = hypervm.receive(timeout=2)\\nprint(m.text, m.sender)")
+b = hypervm.spawn("import hypervm\\nhypervm.send(%r, 'ping')" % a.name)
+print(a.result().stdout.strip() == "ping " + b.name)
+hypervm.send(hypervm.self(), "one"); hypervm.send(hypervm.self(), "two")
+kids = [hypervm.spawn("import hypervm\\nm = hypervm.receive(hypervm.parent(), timeout=2)\\nprint(m.text if m else None)") for _ in range(2)]
+print(sorted(k.result().stdout.strip() for k in kids))
+""")
+lines = r.stdout.strip().split("\n")
+check("names: a program runs a child", "42 True", lines[0] if lines else r.stderr)
+check("names: a creator names its child and sends first", "hello child True", lines[1] if len(lines) > 1 else r.stderr)
+check("names: siblings send and receive", "True", lines[2] if len(lines) > 2 else r.stderr)
+check("names: two receivers on one name, each message once", "['one', 'two']", lines[3] if len(lines) > 3 else r.stderr)
+check("names: the Result counts the children", 6, r.children)
+check("names: mailboxes die with their runs", [], [e for e in os.listdir(codedir) if os.path.isdir(os.path.join(codedir, e)) and not e.startswith(".")])
+
+# budgets divide
+r = vm.run("""import hypervm, json
+a = hypervm.run("print(1)", budget={"wall": 100, "cpu": 2, "procs": 100})
+b = hypervm.run("print(2)", budget={"cpu": 18})
+c = hypervm.run("print(3)", budget={"cpu": 5})
+print(json.dumps([a.budget["wall"] <= 3, a.budget["cpu"], a.budget["procs"], b.budget["cpu"], c.budget["cpu"], c.cpu_limit]))
+""")
+check("budget: a child cannot outlive its parent, and asks are clamped", "[true, 2, 32, 18, 0, true]", r.stdout.strip() or r.stderr)
+r = vm.run("import time; time.sleep(5)", budget={"wall": 1})
+check("budget: an outer request may ask for less", (1, True), (r.budget.get("wall"), r.timed_out))
+sys.exit(fails)
+PY
+nfails=$?
+cat "$TMP/names.out"
+fails=$((fails + nfails))
 
 # ---- validation -------------------------------------------------------------
 
@@ -156,14 +256,14 @@ s.sendall(b"POST x.py HTTP/1.1\r\n")   # never finishes the headers
 print(s.makefile("rb").readline().decode().strip())' "$SOCK")
 check "reject idle client (408)"      "HTTP/1.1 408 Request Timeout" "$out"
 
-# connection cap: hold 4 slots with sleepers, the 5th gets 503
+# connection cap: hold 8 slots with sleepers, the 9th gets 503
 python3 - "$SOCK" <<'PY' > "$TMP/cap.out"
 import socket, sys, time
 sock = sys.argv[1]
 body = b"import time; time.sleep(2)"
 req = (b"POST s.py HTTP/1.1\r\ncontent-type: application/hyper-python\r\ncontent-length: %d\r\n\r\n" % len(body)) + body
 held = []
-for i in range(4):
+for i in range(8):
     s = socket.socket(socket.AF_UNIX); s.connect(sock); s.sendall(req); held.append(s)
 time.sleep(0.5)
 s = socket.socket(socket.AF_UNIX); s.connect(sock); s.sendall(req)

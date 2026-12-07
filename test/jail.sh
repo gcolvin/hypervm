@@ -16,7 +16,7 @@ trap cleanup EXIT
 # config's --bindmount_ro from the command line is per-run, so instead point
 # the jail at a copy under a path we control by overriding with a tiny cfg
 cp "$HERE/jail/nsjail.cfg" "$TMP/nsjail.cfg"
-mkdir -p "$TMP/vms" && cp "$BIN/hyper-python" "$TMP/vms/"
+mkdir -p "$TMP/vms" && cp "$BIN/hyper-python" "$TMP/vms/" && cp -r "$BIN/lib" "$TMP/vms/"
 sed -i "s|src: \"/hypervm/vms\"|src: \"$TMP/vms\"|" "$TMP/nsjail.cfg"
 
 "$BIN/hypervm" "$SOCK" "$BIN/vmexec" -t 5 -j "$TMP/nsjail.cfg" "$BIN" "$TMP/code" >"$TMP/server.log" 2>&1 &
@@ -66,6 +66,22 @@ try:
 except OSError as e:
     print("blocked")')
 check "jail: seccomp blocks unshare" "blocked" "$(printf '%s' "$out" | field stdout)"
+
+# the names a jailed program holds: the node at /node, the store at /names
+out=$(run 'import os, hypervm
+print(os.environ["HYPERVM_NODE"], os.environ["HYPERVM_NAMES"], os.path.isdir(hypervm.mailbox()))')
+check "jail: the node and the store are mounted" "/node /names True" "$(printf '%s' "$out" | field stdout)"
+out=$(run 'import hypervm
+c = hypervm.spawn("import hypervm\nprint(hypervm.receive(timeout=3).text)")
+hypervm.send(c.name, "through the jail")
+print(c.result().stdout.strip())')
+check "jail: a program runs and messages a child" "through the jail" "$(printf '%s' "$out" | field stdout)"
+out=$(run 'import os
+try:
+    print(sorted(os.listdir("/names")))
+except OSError as e:
+    print("unlistable")')
+check "jail: the store cannot be listed" "unlistable" "$(printf '%s' "$out" | field stdout)"
 
 if [ $fails -eq 0 ]; then echo "[ Success ]"; else echo "[ $fails failures ]"; echo "--- server log:"; tail -30 "$TMP/server.log"; fi
 exit $fails

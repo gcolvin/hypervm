@@ -141,8 +141,10 @@ int main (int argc, char **argv)
       exit(EXIT_FAILURE);
    }
 
-   // parse program args
+   // parse program args; vmexec learns the address from the environment,
+   // so that programs can be given the node's name
    char* address = argv[optind];
+   setenv("HYPERVM_ADDRESS", address, 1);
    int port = 0;
    char* pp;
    if ((pp = strchr(address, ':'))) {

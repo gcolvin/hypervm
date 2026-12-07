@@ -1,19 +1,36 @@
 """
-hypervm client: ship code to a hypervm server and get the result back.
+hypervm client and runtime library.  Standard library only.
 
-Standard library only.  Importable, or runnable as a command.
+As a client, from outside the node:
 
     from hypervm import HyperVM
     vm = HyperVM("/tmp/hypervm.sock")          # or ("127.0.0.1", 6666)
-    r = vm.run('print("hi")')
+    r = vm.run('print("hi")')                  # POST: run once
     r.exit, r.stdout, r.stderr, r.timed_out    # 0, "hi\\n", "", False
-    r.cpu_limit                                # True if it burned past the CPU budget
+    r.self, r.children, r.budget               # the run's name, what it started, what it was granted
 
-    vm.put("tool.py", code)                    # store
-    r = vm.get("tool.py", stdin="...")         # run stored code
+    name = vm.put(code)                        # PUT: store; the name is the hash of the code
+    r = vm.get(name, stdin="...")              # GET: run stored code
+    vm.put(code, identity=ident)               # bind an identity (32 hex) to the code
+    vm.send(ident, message)                    # SEND: run it with the message as stdin
+    vm.send(run_name, message)                 # SEND: a message to a live run's mailbox
 
     for chunk in vm.stream(code, stdin=...):   # raw streaming mode
         ...
+
+As the runtime library, from inside a program the node is running:
+
+    import hypervm
+    hypervm.self()                             # my name
+    hypervm.parent()                           # who started me, or None
+    hypervm.budget()                           # what I was granted
+    r = hypervm.run(code)                      # a child run; blocks for its Result
+    child = hypervm.spawn(code)                # a child run in the background
+    hypervm.send(child.name, b"hello")         # it is waiting when the child first looks
+    child.result()                             # its Result
+    msg = hypervm.receive(timeout=5)           # the next message on my name, or None
+    msg.headers, msg.body, msg.name
+    msg = hypervm.receive(some_name)           # on any name I hold
 
 Command line:
 
@@ -23,10 +40,14 @@ Command line:
 See PROTOCOL.md for the wire format this wraps.
 """
 import json
+import os
+import secrets
 import socket
 import sys
-from dataclasses import dataclass
-from typing import Iterator, Optional, Tuple, Union
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Dict, Iterator, Optional, Tuple, Union
 
 Address = Union[str, Tuple[str, int]]
 
@@ -40,10 +61,40 @@ class Result:
     stdout: str
     stderr: str
     truncated: bool
+    self: str = ""        # the run's name
+    children: int = 0     # runs it started
+    budget: dict = field(default_factory=dict)   # wall, cpu, mem, procs as granted
 
     @property
     def ok(self) -> bool:
         return self.exit == 0 and not self.signal and not self.timed_out and not self.cpu_limit
+
+
+@dataclass
+class Message:
+    name: str             # the message's own name: the hash of its file
+    headers: Dict[str, str]
+    body: bytes
+
+    @classmethod
+    def parse(cls, filename: str, data: bytes) -> "Message":
+        head, sep, body = data.partition(b"\r\n\r\n")
+        if not sep:
+            head, sep, body = data.partition(b"\n\n")
+        headers = {}
+        for line in head.decode("utf-8", "replace").splitlines():
+            k, _, v = line.partition(":")
+            if k.strip():
+                headers[k.strip().lower()] = v.strip()
+        return cls(filename.partition("-")[2] or filename, headers, body)
+
+    @property
+    def sender(self) -> Optional[str]:
+        return self.headers.get("from")
+
+    @property
+    def text(self) -> str:
+        return self.body.decode("utf-8", "replace")
 
 
 class HyperVMError(Exception):
@@ -53,31 +104,61 @@ class HyperVMError(Exception):
         self.status = status
 
 
+def mint() -> str:
+    """A fresh name: 32 hex characters, unguessable."""
+    return secrets.token_hex(16)
+
+
+def _budget_header(budget: Optional[dict]) -> Optional[str]:
+    if not budget:
+        return None
+    return " ".join("%s=%d" % (k, int(v)) for k, v in budget.items())
+
+
 class HyperVM:
-    def __init__(self, address: Address, vm: str = "python", timeout: Optional[float] = 60.0):
+    def __init__(self, address: Address, vm: str = "python", timeout: Optional[float] = 60.0,
+                 sender: Optional[str] = None):
         """
         address: a Unix socket path, or (host, port) for TCP.
         vm:      the hyper-<vm> executable to run code with.
         timeout: socket timeout in seconds; should exceed the server's -t.
+        sender:  a self-name to send as `from`, so runs started here are
+                 children of that run (the runtime library sets it).
         """
         self.address = address
         self.vm = vm
         self.timeout = timeout
+        self.sender = sender
 
     # ---- public API ----------------------------------------------------------
 
     def run(self, code: str, stdin: str = "", name: str = "code.py",
-            hypercycle: Optional[dict] = None) -> Result:
-        """POST code, run it now, return the Result."""
-        return self._request("POST", name, code, stdin, hypercycle)
+            hypercycle: Optional[dict] = None, budget: Optional[dict] = None,
+            self_name: Optional[str] = None) -> Result:
+        """POST code, run it now, return the Result.  self_name names the run."""
+        return self._request("POST", name, code.encode(), stdin.encode(), hypercycle,
+                             budget=budget, self_name=self_name)
 
-    def put(self, name: str, code: str) -> None:
-        """Store code on the server under name, for later get()."""
-        self._request("PUT", name, code, "", None)
+    def put(self, code: str, identity: Optional[str] = None) -> str:
+        """Store code; returns its name, the SHA-256 of its bytes.  With an
+        identity (32 hex), binds the identity to it too."""
+        return self._request("PUT", identity or "-", code.encode(), b"", None)
 
-    def get(self, name: str, stdin: str = "", hypercycle: Optional[dict] = None) -> Result:
-        """Run code previously stored with put()."""
-        return self._request("GET", name, "", stdin, hypercycle)
+    def get(self, name: str, stdin: str = "", hypercycle: Optional[dict] = None,
+            budget: Optional[dict] = None, self_name: Optional[str] = None) -> Result:
+        """Run stored code: a hash, or an identity bound to one."""
+        return self._request("GET", name, b"", stdin.encode(), hypercycle,
+                             budget=budget, self_name=self_name)
+
+    def send(self, name: str, message: Union[bytes, str], hypercycle: Optional[dict] = None,
+             budget: Optional[dict] = None, **headers: str) -> str:
+        """A message to a name.  To a live run, it lands in its mailbox and
+        the run reads it; to an identity, the node runs what the identity
+        is bound to with the message as stdin.  Returns the message's
+        name (the hash of what landed), or the run's name for an identity."""
+        if isinstance(message, str):
+            message = message.encode()
+        return self._request("SEND", name, message, b"", hypercycle, budget=budget, extra=headers)
 
     def stream(self, code: str, stdin: Optional[bytes] = None, name: str = "code.py",
                hypercycle: Optional[dict] = None) -> Iterator[bytes]:
@@ -88,7 +169,7 @@ class HyperVM:
         """
         s = self._connect()
         try:
-            s.sendall(self._headers("POST", name, code, 0, hypercycle, stream=True) + code.encode())
+            s.sendall(self._headers("POST", name, len(code.encode()), 0, hypercycle, stream=True) + code.encode())
             if stdin is not None:
                 s.sendall(stdin)
             s.shutdown(socket.SHUT_WR)
@@ -119,49 +200,207 @@ class HyperVM:
             raise
         return s
 
-    def _headers(self, method: str, name: str, code: str, stdin_len: int,
-                 hypercycle: Optional[dict], stream: bool = False) -> bytes:
+    def _headers(self, method: str, name: str, body_len: int, stdin_len: int,
+                 hypercycle: Optional[dict], stream: bool = False, budget: Optional[dict] = None,
+                 self_name: Optional[str] = None, extra: Optional[Dict[str, str]] = None) -> bytes:
         h = [f"{method} {name} HTTP/1.1",
              f"content-type: application/hyper-{self.vm}",
-             f"content-length: {len(code.encode())}"]
+             f"content-length: {body_len}"]
         if stdin_len:
             h.append(f"stdin-length: {stdin_len}")
         if stream:
             h.append("accept: text/plain")
         if hypercycle is not None:
             h.append("hypercycle: " + json.dumps(hypercycle, separators=(",", ":")))
+        if self.sender:
+            h.append("from: " + self.sender)
+        if self_name:
+            h.append("self: " + self_name)
+        b = _budget_header(budget)
+        if b:
+            h.append("budget: " + b)
+        for k, v in (extra or {}).items():
+            h.append(f"{k.replace('_', '-')}: {v}")
         return ("\r\n".join(h) + "\r\n\r\n").encode()
 
-    def _request(self, method: str, name: str, code: str, stdin: str,
-                 hypercycle: Optional[dict]) -> Optional[Result]:
-        stdin_b = stdin.encode()
+    def _request(self, method: str, name: str, body: bytes, stdin: bytes,
+                 hypercycle: Optional[dict], budget: Optional[dict] = None,
+                 self_name: Optional[str] = None, extra: Optional[Dict[str, str]] = None):
         s = self._connect()
         try:
-            s.sendall(self._headers(method, name, code, len(stdin_b), hypercycle)
-                      + code.encode() + stdin_b)
+            s.sendall(self._headers(method, name, len(body), len(stdin), hypercycle,
+                                    budget=budget, self_name=self_name, extra=extra) + body + stdin)
             s.shutdown(socket.SHUT_WR)
             f = s.makefile("rb")
             status = f.readline().decode().strip()
-            if method == "PUT":
-                if status.startswith("HTTP/1.1 202"):
-                    return None
-                raise HyperVMError(status)
-            if not status.startswith("HTTP/1.1 200"):
-                raise HyperVMError(status)
-            length = None
+            headers = {}
             while True:
                 line = f.readline()
                 if line in (b"\r\n", b"\n", b""):
                     break
                 k, _, v = line.decode().partition(":")
-                if k.strip().lower() == "content-length":
-                    length = int(v)
-            body = f.read(length) if length is not None else f.read()
-            d = json.loads(body)
+                headers[k.strip().lower()] = v.strip()
+            if status.startswith("HTTP/1.1 202"):
+                return headers.get("location", "")
+            if not status.startswith("HTTP/1.1 200"):
+                raise HyperVMError(status)
+            length = headers.get("content-length")
+            data = f.read(int(length)) if length is not None else f.read()
+            d = json.loads(data)
             return Result(d["exit"], d["signal"], d["timed_out"], d.get("cpu_limit", False),
-                          d["stdout"], d["stderr"], d["truncated"])
+                          d["stdout"], d["stderr"], d["truncated"],
+                          d.get("self", ""), d.get("children", 0), d.get("budget", {}))
         finally:
             s.close()
+
+
+# ---- the runtime library: inside a program the node is running ----------------
+
+def self() -> Optional[str]:
+    """My name, or None outside a node."""
+    return os.environ.get("HYPERVM_SELF")
+
+
+def parent() -> Optional[str]:
+    """The run that started me, or None."""
+    return os.environ.get("HYPERVM_PARENT")
+
+
+def names() -> Optional[str]:
+    """The store: the directory that holds mailboxes and stored code."""
+    return os.environ.get("HYPERVM_NAMES")
+
+
+def mailbox(name: Optional[str] = None) -> str:
+    """The mailbox directory of a name I hold; mine by default."""
+    return os.path.join(names() or "", name or self() or "")
+
+
+def budget() -> dict:
+    """What I was granted: wall, cpu, mem, procs."""
+    b = {}
+    for tok in os.environ.get("HYPERVM_BUDGET", "").split():
+        k, _, v = tok.partition("=")
+        if v.isdigit():
+            b[k] = int(v)
+    return b
+
+
+_remaining = {k: v for k, v in budget().items() if k in ("cpu", "procs")}
+
+
+def _share(asked: Optional[dict]) -> Optional[dict]:
+    """The budget to ask for a child.  The node would give a child all of
+    my remaining budget, which is right for one child and wrong for two;
+    so, asked nothing, give half of what I think I have left, and keep
+    count.  An explicit budget is sent as given."""
+    if not _remaining:
+        return asked
+    give = dict(asked or {})
+    for k in ("cpu", "procs"):
+        if k not in give:
+            give[k] = max(1, _remaining[k] // 2)
+        _remaining[k] = max(0, _remaining[k] - give[k])
+    return give
+
+
+def node(vm: str = "python", timeout: Optional[float] = None) -> HyperVM:
+    """The node I am running on, as a client, sending as me.  Raises if
+    the node gave me no name for itself (a TCP node under the jail)."""
+    address = os.environ.get("HYPERVM_NODE")
+    if not address:
+        raise RuntimeError("no node name in this environment")
+    return HyperVM(_parse_address(address), vm, timeout, sender=self())
+
+
+def run(code: str, stdin: str = "", budget: Optional[dict] = None,
+        self_name: Optional[str] = None, **kw) -> Result:
+    """A child run; blocks for its Result."""
+    return node().run(code, stdin, budget=_share(budget), self_name=self_name, **kw)
+
+
+def put(code: str, identity: Optional[str] = None) -> str:
+    return node().put(code, identity)
+
+
+def get(name: str, stdin: str = "", budget: Optional[dict] = None, **kw) -> Result:
+    return node().get(name, stdin, budget=_share(budget), **kw)
+
+
+def send(name: str, message: Union[bytes, str], **kw) -> str:
+    """A message to a name I hold."""
+    return node().send(name, message, **kw)
+
+
+class Child:
+    """A run started in the background.  .name is its name from the
+    start, so it can be sent to before it has looked; .result() waits."""
+    def __init__(self, name: str, thread: threading.Thread):
+        self.name = name
+        self._thread = thread
+        self._result: Optional[Result] = None
+        self._error: Optional[BaseException] = None
+
+    def result(self, timeout: Optional[float] = None) -> Result:
+        self._thread.join(timeout)
+        if self._error:
+            raise self._error
+        if self._result is None:
+            raise TimeoutError("child %s still running" % self.name)
+        return self._result
+
+
+def spawn(code: str, stdin: str = "", budget: Optional[dict] = None,
+          self_name: Optional[str] = None, **kw) -> Child:
+    """A child run that runs while I go on; its name is known at once."""
+    name = self_name or mint()
+    vm = node()
+    share = _share(budget)
+
+    def go():
+        try:
+            child._result = vm.run(code, stdin, budget=share, self_name=name, **kw)
+        except BaseException as e:      # noqa: B902 - handed to result()
+            child._error = e
+    t = threading.Thread(target=go, daemon=True)
+    child = Child(name, t)
+    t.start()
+    # the mailbox exists once the node has accepted the request; wait for it
+    box = mailbox(name)
+    for _ in range(200):
+        if os.path.isdir(box) or not t.is_alive():
+            break
+        time.sleep(0.01)
+    return child
+
+
+def receive(name: Optional[str] = None, timeout: Optional[float] = None,
+            poll: float = 0.05) -> Optional[Message]:
+    """The next message on a name I hold, mine by default.  Claims it by
+    renaming it into my mailbox, so two readers never take one message.
+    Returns None when the time is up, or when the name is dead."""
+    box = mailbox(name)
+    mine = mailbox()
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while True:
+        try:
+            entries = sorted(e for e in os.listdir(box) if not e.startswith("."))
+        except FileNotFoundError:
+            return None
+        for e in entries:
+            src = os.path.join(box, e)
+            dst = os.path.join(mine, ".claimed-%d-%s" % (os.getpid(), e))
+            try:
+                os.rename(src, dst)
+            except FileNotFoundError:
+                continue                # someone else took it
+            with open(dst, "rb") as f:
+                data = f.read()
+            os.unlink(dst)
+            return Message.parse(e, data)
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
+        time.sleep(poll)
 
 
 # ---- command line -------------------------------------------------------------

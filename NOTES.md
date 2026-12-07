@@ -202,12 +202,16 @@ The manager is capped in this form as of 6 December 2026.
 
 ## Next: the calculus
 
-Part 2 is live again, from the VM side.  DESIGN.md (6 December 2026,
-proposed) reads hypervm as it stands in rho terms -- it is the comm
-rule, made to run, and nothing else -- and says what makes it the
-calculus rather than one rule of it: names that are quotes, names a
-program can use from inside, and budgets that divide.  Minimal code;
-mostly definition.  The manager is not involved.
+Part 2 is live again, from the VM side.  DESIGN.md (6 December 2026)
+reads hypervm as it stands in rho terms -- it is the comm rule, made
+to run, and nothing else -- and says what makes it the calculus rather
+than one rule of it: names that are quotes, names a program can use
+from inside, and budgets that divide; and reads the same design
+against the Actor model, which it serves with the same primitives.
+Built on 7 December 2026: about 400 lines of C, 200 of Python, 22 new
+smoke tests; PROTOCOL.md is the contract, DESIGN.md section 11 lists
+what the code taught.  The manager is not involved; its `/vm` still
+works unchanged against the new node.
 
 Possible, not scheduled: a `bench/` script that times a trivial program
 under each configuration (bare, limits, nsjail, container; JSON and

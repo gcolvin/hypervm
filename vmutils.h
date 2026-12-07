@@ -42,8 +42,17 @@
                       exit(EXIT_FAILURE))
 #define HTTP(msg)    (fprintf(stdout, "HTTP/1.1 %s\n", msg), fflush(stdout))
 
+// SHA-256 (FIPS 180-4), incremental
+#include <stdint.h>
+typedef struct { uint32_t h[8]; uint64_t len; unsigned char buf[64]; size_t n; } sha256_t;
+void sha256_init(sha256_t* c);
+void sha256_update(sha256_t* c, const void* data, size_t n);
+void sha256_final(sha256_t* c, unsigned char out[32]);
+void sha256_hex(const unsigned char digest[32], char hex[65]);
+
 // safe I/O
 int append_file(int infd, int outfd, long max);
+int append_file_hash(int infd, int outfd, long max, sha256_t* hash);   // hash may be NULL
 int write_all(int fd, const void* buf, size_t n);
 int read_char(int fd);
 int read_line(int fd, int siz, char buf[siz]);

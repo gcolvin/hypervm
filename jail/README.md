@@ -8,25 +8,39 @@ What the jail adds to vmexec's own limits:
 
 | Concern | Without `-j` | With `-j` |
 |---------|--------------|-----------|
-| Filesystem | The host's, as the VM's uid sees it | Read-only `/usr`, `/lib`, `/bin`; the one code file; empty `/tmp` and `/dev`; nothing else |
+| Filesystem | The host's, as the VM's uid sees it | Read-only `/usr`, `/lib`, `/bin`; the one code file; the store at `/names` (mode 0711: open what you hold a name for, list nothing); the node's socket at `/node`; empty `/tmp` and `/dev`; nothing else |
 | Network | The host's | None (`clone_newnet`) |
 | Other processes | Visible, signalable if same uid | None (`clone_newpid`); `/proc` shows only the program |
 | Identity | vmexec's `-u` user, or the node's | uid 65534 in a user namespace |
 | Syscalls | All | Kafel seccomp policy in the config; dangerous ones return EPERM |
-| Limits | setrlimit from vmexec | Both: nsjail's from the config, vmexec's outside as backstop |
+| Limits | setrlimit from vmexec | Both: the run's budget as nsjail's rlimits, vmexec's outside as backstop; with `-g`, memory and processes as cgroup limits on the whole subtree |
 
 ## How vmexec drives it
 
     nsjail --config jail/nsjail.cfg \
            --bindmount_ro <codedir>/<file>:/code/<file> \
-           --time_limit <vmexec -t> \
+           --bindmount <codedir>:/names \
+           --bindmount <socket>:/node \
+           --env HYPERVM_SELF=... --env HYPERVM_NAMES=/names --env HYPERVM_NODE=/node ... \
+           --rlimit_cpu <budget> --rlimit_as <budget> --rlimit_nproc <-p> \
+           [--cgroup_mem_max <budget> --cgroup_pids_max <budget>]      (with -g)
+           --time_limit <seconds to the run's deadline> \
            -- /vms/hyper-<vm> /code/<file> --hyper <json>
 
-The config does nearly everything; vmexec adds only the code file's bind
-mount and the wall-clock limit per run.  Inside the jail the VM binary is
-at `/vms/hyper-<vm>`, so the config must mount VMDIR there — it binds
+The config does the namespaces, the filesystem and the seccomp policy;
+vmexec adds what is per run: the code file, the store, the node's
+socket (a Unix socket; a TCP node gives jailed programs no node name),
+the environment that names them, and the budget.  Inside the jail the
+VM binary is at `/vms/hyper-<vm>` and the runtime library at
+`/vms/lib/hypervm.py`, so the config must mount VMDIR there — it binds
 `/hypervm/vms` by default, which is where `sample/Dockerfile` puts them.
 Running elsewhere, change that `mount` line or bind your VMDIR to `/vms`.
+
+`-g` tells vmexec the jail has cgroups.  Then a run's memory and
+process budget are cgroup limits on its whole subtree, which is the
+only way those two divide for real (`RLIMIT_AS` is per process and
+`RLIMIT_NPROC` per user).  A child's cgroup is not nested under its
+parent's; each run is capped by what it was granted.
 
 ## Requirements
 
@@ -45,8 +59,9 @@ Running elsewhere, change that `mount` line or bind your VMDIR to `/vms`.
 
 runs `test/jail.sh`: the program cannot read `/etc/shadow` or the node's
 own files, cannot open a network socket, sees no other processes, cannot
-write outside `/tmp`, and is still killed at the limits.  Skips unless
-`nsjail` is installed.
+write outside `/tmp`, is still killed at the limits, holds the node at
+`/node` and the store at `/names`, can run and message a child through
+them, and cannot list the store.  Skips unless `nsjail` is installed.
 
 ## Hardening further
 

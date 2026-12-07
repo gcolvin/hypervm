@@ -1,8 +1,8 @@
 # DESIGN.md: hypervm as the rho calculus
 
-Status: proposed, 6 December 2026.  Nothing in this file is built.
-PROTOCOL.md and README.md describe what exists.  When a section here is
-built, its protocol text moves to PROTOCOL.md and the section says so.
+Status: proposed 6 December 2026; built 7 December 2026 (sections 4,
+5 and 6, with the departures listed in section 11).  PROTOCOL.md is
+the contract for what exists; this file keeps the reasoning.
 
 ## 1. What this is
 
@@ -104,6 +104,8 @@ hypervm are outside it and stay there:
 
 ## 4. Names that are quotes
 
+*Built.  PROTOCOL.md "Names" and "Methods".*
+
 A name in the calculus carries its process: `*@P` is `P` because `@P`
 is `P`, held still.  A hash does not carry anything; it is a
 fingerprint, and it can be unquoted only where the bytes are.  So the
@@ -162,6 +164,9 @@ the `PUT` branch); ~20 lines for identities; the client's `put()`
 returns the name.
 
 ## 5. Names in scope
+
+*Built.  PROTOCOL.md "Names", "Methods", "The mailbox", "What the
+program sees"; the runtime half of `client/hypervm.py`.*
 
 A program today has three names: stdin, stdout, stderr.  It cannot
 send on any other, or receive on any but the first.  So there is no
@@ -332,6 +337,8 @@ of Python.
 
 ## 6. Budgets that divide
 
+*Built, with the departures in section 11.  PROTOCOL.md "Budgets".*
+
 ### 6.1 The rule
 
 A run's budget is what its parent gave it out of the parent's
@@ -467,60 +474,48 @@ The node manager is not touched.  Its `/vm` sends an outer request and
 reads a Result, as before; it may pass a `budget` when it wants to
 price by it.
 
-## 10. Protocol additions, as they will read in PROTOCOL.md
+## 10. Protocol additions
 
-### Methods
+Moved to PROTOCOL.md on 7 December 2026, as the sections "Names",
+"Methods", "The mailbox", "Budgets" and "What the program sees".
 
-- `PUT -`: write the code to `<codedir>/<sha256 of the code>`.  Reply
-  `202` with `location: <that name>`.
-- `PUT <identity>`: the same, and bind the identity to that name.
-  Rebinding is allowed; runs on the identity are serialized.
-- `GET <name>`: run `<codedir>/<name>`, following a link.  `404` if the
-  node does not hold it; send the code with `POST`, or `PUT` it first.
-- `SEND <name>`: to a live run, deliver the body to its mailbox; to an
-  identity, run what it is bound to with the body as stdin.  Reply
-  `202` with `location: <message name>`; `404` if neither.
+## 11. What was built differently
 
-### Headers
+What the code taught, in the order it came up:
 
-| Field    | Methods            | Meaning |
-|----------|--------------------|---------|
-| `from`   | any                | The sender's self-name.  `400` if it names no live run.  On `POST` and `GET`, the new run is a child of the sender.  On `SEND`, kept in the message for the receiver. |
-| `self`   | `POST`, `GET`      | The name the new run takes, 32 hex characters minted by the creator.  `409` if in use.  Absent: vmexec mints one. |
-| `budget` | `POST`, `GET`      | `wall=<s> cpu=<s> mem=<MiB> procs=<n>`, any subset.  Clamped to the node's limits, or with `from` to the parent's remaining. |
-
-### Names
-
-A stored program's name is the SHA-256 of its bytes, 64 hex characters.
-A run's name and an identity are 32 hex characters, minted at random;
-a run's is a directory in `CODEDIR`, an identity a link.  A message's
-name is the SHA-256 of its file, 64 hex characters.
-
-### The mailbox
-
-`<codedir>/<self-name>/`, made before the run and removed after it.
-One file per message, `<16 hex microseconds>-<message name>`, holding
-the `SEND` request's headers and body without its request line.
-`CODEDIR` has mode `0711` and is the node's; a mailbox is the VM
-user's.  A run that holds a name may read its mailbox; no run can list
-`CODEDIR`.  A reader claims a message by renaming it into its own
-mailbox.
-
-### What the program sees
-
-The environment holds `HYPERVM_SELF`, `HYPERVM_NODE`, `HYPERVM_NAMES`
-and, for a run created with `from`, `HYPERVM_PARENT`.  The mailbox of a
-name is `$HYPERVM_NAMES/<name>`.  Under `-j` the node's socket is at
-`/node`, `CODEDIR` at `/names` (read-write), and the runtime library at
-`/vms/lib`.
-
-### Reply: JSON mode
-
-Two fields join the Result: `"self"`, the run's name, and
-`"children"`, the number of runs it started.  Under `-j` the subtree's
-totals may follow once the cgroup provides them; which fields is
-decided when it is built.  `"budget"` reports what was granted:
-`{"wall": <s>, "cpu": <s>, "mem": <MiB>, "procs": <n>}`.
+1. **The program knows its budget.**  `HYPERVM_BUDGET` is in the
+   environment.  Without it the runtime library could not divide
+   sensibly.
+2. **The node gives all; the library gives half.**  A child that asks
+   nothing gets all of its parent's remaining budget, as designed, and
+   the second child then gets nothing.  So `hypervm.run` and
+   `hypervm.spawn`, asked nothing, ask for half of what the program
+   thinks it has left, and keep count.  An explicit budget is sent as
+   given.  The rule stays in the library, where the parent's problem
+   belongs.
+3. **Processes do not divide without cgroups.**  `RLIMIT_NPROC` is per
+   user, and every program is the VM user, so a per-run value is a cap
+   on all of them together: a child granted four processes could not
+   exec while its parent and siblings existed.  The node's `-p` now
+   caps all programs together, as it did before, and the budget's
+   `procs` is accounting unless the jail has cgroups (`-j -g`), where
+   it and the memory are the run's cgroup limits.  Each run's cgroup is
+   its own, not nested under its parent's; the nesting of 6.3 is not
+   built, so the division of memory and processes is accounting plus a
+   cap per run.
+4. **A parent's own limits stay what it was granted.**  Giving CPU to a
+   child reduces what the parent may give next, not what the kernel
+   lets the parent use.  The tree's total is bounded by the wall clock
+   and, per level, by the grant; cgroups would make it exact.
+5. **`SEND` to an identity answers with the run's name** in
+   `location`, and the run's output goes to the node's log.  `GET` on
+   an identity is the synchronous form and returns the Result.
+6. **`PUT` with a chosen name is refused.**  The old `PUT keep.py` is
+   `400`; a name is `-` or an identity.
+7. **The socket is `0666`.**  Programs run as another user than the
+   node, and connecting to a Unix socket needs write permission on it.
+8. **Identity locks live in `.locks/`**, run records in `.runs/`, both
+   `0700` and the node's.
 
 ## Appendix A: the actor reading
 

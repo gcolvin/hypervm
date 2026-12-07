@@ -37,6 +37,11 @@ else
 all: $(BINS)
 endif
 
+# the runtime library a program may import, beside the VMs (hyper-python.c)
+all: $(BUILD)/lib/hypervm.py
+$(BUILD)/lib/hypervm.py: client/hypervm.py | $(BUILD)
+	mkdir -p $(BUILD)/lib && cp $< $@
+
 $(BUILD)/hypervm:      $(BUILD)/hypervm.o      $(BUILD)/vmutils.o
 $(BUILD)/vmexec:       $(BUILD)/vmexec.o       $(BUILD)/vmutils.o
 $(BUILD)/vmclient:     $(BUILD)/vmclient.o     $(BUILD)/vmutils.o
