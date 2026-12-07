@@ -200,6 +200,15 @@ could not run anything.  `make test` as root now passes.
 
 The manager is capped in this form as of 6 December 2026.
 
+## Next: the calculus
+
+Part 2 is live again, from the VM side.  DESIGN.md (6 December 2026,
+proposed) reads hypervm as it stands in rho terms -- it is the comm
+rule, made to run, and nothing else -- and says what makes it the
+calculus rather than one rule of it: names that are quotes, names a
+program can use from inside, and budgets that divide.  Minimal code;
+mostly definition.  The manager is not involved.
+
 Possible, not scheduled: a `bench/` script that times a trivial program
 under each configuration (bare, limits, nsjail, container; JSON and
 streaming; Python and Rust) and at N concurrent requests, producing a

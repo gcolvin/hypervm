@@ -1,0 +1,410 @@
+# DESIGN.md: hypervm as the rho calculus
+
+Status: proposed, 6 December 2026.  Nothing in this file is built.
+PROTOCOL.md and README.md describe what exists.  When a section here is
+built, its protocol text moves to PROTOCOL.md and the section says so.
+
+## 1. What this is
+
+hypervm is one rule of the rho calculus, made to run: the comm rule
+`for(y <- x){ P } | x!(Q) → P{@Q/y}` with `P = *y`.  A request arrives
+on the node's name; the program it carries runs.  Everything else in
+hypervm is framing for that rule or walls around it.
+
+This file says what it takes for hypervm to be the calculus rather than
+one rule of it.  Three changes, in order, each small:
+
+1. **Names that are quotes.**  A stored program is named by the hash
+   of its bytes.
+2. **Names in scope.**  A running program can send to the node and to
+   another run, and receive on a name of its own.
+3. **Budgets that divide.**  A run that starts another gives it part of
+   its own budget, so the tree under a request lives inside what the
+   request bought.
+
+About 300 lines of C, 100 of Python, and some jail configuration.  Two
+lines change in `hypervm.c`.  Nothing changes in the node manager.
+
+The notation is Rholang's: `x!(P)` sends the process `P` on the name
+`x`; `for(y <- x){ Q }` receives on `x` and runs `Q` with `y` bound to
+what arrived, as a name; `for(y <= x){ Q }` does so persistently;
+`@P` is the process `P` quoted, as a name; `*y` is the name `y`
+unquoted, running; `P | Q` runs both.  A name is a quoted process, so
+code and data are the same stuff, and so is the address space.
+
+## 2. The reading: hypervm as it stands
+
+| rho                              | hypervm                                                    | fit     |
+|----------------------------------|------------------------------------------------------------|---------|
+| a name `x`                       | `ADDRESS`; a `code-path`; a `hyper-<vm>` tag               | loose: labels that point at a quote, not quotes |
+| a quote `@P`                     | the code bytes; a file in `CODEDIR`; the stdin bytes too   | exact; one kind of quote per `hyper-<vm>` |
+| drop `*y`                        | vmexec exec-ing `hyper-<vm> <code-file>`                   | exact   |
+| send `x!(P)`                     | a connection to `ADDRESS` carrying a `POST`                | exact   |
+| persistent send `x!!(P)`         | `PUT`: a quote bound to a name and kept                    | exact; `GET` is `for(y <- name){ *y }` against it |
+| linear send                      | `POST`: run once, file deleted                             | exact   |
+| persistent receive `for(y <= x)` | the accept loop on `ADDRESS`                               | exact; `-n` bounds the continuations |
+| the comm rule                    | accept, read the request, exec                             | exact: this is hypervm |
+| `P \| Q`                         | fork: one OS process per connection                        | exact at the node's level; nothing inside a program |
+| the bound name `y`               | the program's own code file, stdin, stdout, stderr, `--hyper` | loose: three I/O names and an envelope |
+| the program's sends              | stdout; in streaming mode the connection itself            | exact   |
+| fresh names                      | `POST` names its file `<pid>-<basename>`                   | loose: the pid is the node's `new` |
+| name equivalence                 | string equality on `code-path`                             | missing |
+| scoping                          | the jail: no names but stdin, stdout, stderr and its code  | exact with `-j` |
+| replication from inside          | a running program cannot cause another run                 | missing |
+
+## 3. What stays outside the calculus
+
+The calculus has no cost, no address and no envelope.  Three things in
+hypervm are outside it and stay there:
+
+- **The limits** (`-t -c -m -f -p -o -r`): a budget on reduction, not
+  part of the term.  The budgets of section 6 are limits.
+- **The `hypercycle` envelope**: a quoted process the node carries
+  without ever dropping it.  To, From, cost and provenance belong in
+  it.  The one rule is that the node passes it through untouched; the
+  mailbox of section 5 keeps that rule.
+- **The wire framing**: HTTP syntax.  The calculus's message is just a
+  process; the framing says where it starts and ends.
+
+## 4. Names that are quotes
+
+A name in the calculus carries its process: `*@P` is `P` because `@P`
+is `P`, held still.  A hash does not carry anything; it is a
+fingerprint, and it can be unquoted only where the bytes are.  So the
+name that carries its meaning is the quote itself, and a hash is a
+handle for a quote that both sides already hold.  hypervm uses the
+handle for its store and nothing else.
+
+- `PUT` stores the code under the SHA-256 of its bytes, 64 lower-case
+  hex characters, and answers `202 Accepted` with a `location` header
+  that holds the name.  The `code-path` of a `PUT` request is ignored;
+  `-` by convention.  Two `PUT`s of the same bytes are one file.
+- `GET <hash>` runs the stored code, as now.  `GET` of a hash the node
+  does not hold is `404`; the client sends the bytes.  Nothing has lost
+  its meaning: the sender has them.
+- `POST` is unchanged: run once, file deleted.  Keeping is a cache
+  question, not a calculus question, and `PUT` is the explicit answer
+  to it.
+- The hash is of the bytes alone.  The content type travels with every
+  request, `GET` included, and says which unquote applies.  The same
+  bytes under two VMs are two processes with one name, which is right:
+  the name is of the quote, the VM is the choice of drop.
+- Equality of names is equality of bytes.  The calculus's equality is
+  structural (`P | Q` and `Q | P` are one name); that needs a canonical
+  form, which is a normalizer per language, and for Python there is no
+  useful one.  Nothing in hypervm depends on which.
+
+A hash is 64 hex characters; a self-name (section 5) is 32.  The length
+tells the two kinds of name apart.
+
+Cost: ~120 lines of SHA-256 in `vmutils.c`, so the no-dependencies rule
+holds; ~30 lines in `vmexec.c` where the code file is named (`main`,
+the `PUT` branch); the client's `put()` returns the name.
+
+## 5. Names in scope
+
+A program today has three names: stdin, stdout, stderr.  It cannot
+send on any other, or receive on any but the first.  So there is no
+communication between unquoted processes under the calculus, only
+through the client, outside.  The node is `for(y <= node){ *y }` and
+nothing else: a one-level drop.  This section puts names inside.
+
+### 5.1 The self-name and the mailbox
+
+Every run gets a **self-name**: 128 random bits as 32 hex characters,
+made by vmexec.  It is unguessable, so holding it is the only way to
+use it: a name is a capability, as in the calculus, where a process can
+speak only on the names it was given.
+
+Every run gets a **mailbox**: the directory `<codedir>/<self-name>/`,
+made before the program starts and removed after it ends.  A message
+is one file in it.  The mailbox dies with its run.
+
+The program learns its names from the environment:
+
+```
+HYPERVM_SELF=<self-name>
+HYPERVM_NODE=<path of the node's socket>
+HYPERVM_MAILBOX=<path of the mailbox directory>
+```
+
+Inside the jail the socket is bind-mounted at `/node` and the mailbox,
+read-write, at `/self`, and the variables say so.  Outside the jail
+they are the host paths.  The node's socket must be a Unix socket to
+be handed in; the jail has no network, so a TCP node gives programs no
+node name.
+
+### 5.2 `SEND`: a message to a name
+
+A new method:
+
+```
+SEND <self-name> HTTP/1.1
+content-type: <anything>            (optional)
+content-length: <n>
+from: <sender's self-name>          (optional)
+hypercycle: <json>                  (optional)
+<blank line>
+<n bytes>
+```
+
+vmexec writes the request as it arrived, the headers and the body
+without the request line, to a temporary file in the named mailbox and
+renames it into place.  The rename is atomic, so a reader never sees
+half a message, and many senders cannot interfere.  The file is named
+`<arrival time, 16 hex microseconds>-<SHA-256 of the file>`: the first
+part orders the mailbox, the second is the message's own name, since a
+message at rest is a quote.  The reply is `202 Accepted` with
+`location: <that name>`.  `404 Not Found` if no such mailbox: the run
+has ended or never was.
+
+A message carries its headers, so the receiver sees the sender's
+`from`, the content type and the envelope.  The node reads none of
+them; it passes the envelope through untouched, as it does on every
+other request.
+
+Receiving is the runtime library's (5.4): list the mailbox, take the
+files in name order, delete each after reading.  A blocking receive
+polls.  No new method is needed, and `ls` and `cat` show a person what
+is waiting.
+
+### 5.3 `from`: who sent this
+
+Any request may carry `from: <self-name>`.  vmexec checks that the
+named run is live (its record exists, 6.2); otherwise `400`.  A
+self-name is random and held only by its run, so a `from` that checks
+is proof of who sent the request.  This is To and From in miniature:
+the mailbox name is To, the `from` is From, both are capabilities, and
+holding one is the proof.
+
+`from` on a `POST` or `GET` makes the new run a child of the sender,
+which is what section 6 needs.  `from` on a `SEND` tells the receiver
+whom to answer.
+
+### 5.4 The runtime library
+
+A program imports `hypervm`:
+
+```python
+import hypervm
+me   = hypervm.self()                  # my name
+r    = hypervm.run(code, stdin="")     # node!(P): a child run; returns its Result
+name = hypervm.put(code)               # store a quote; its name
+r    = hypervm.get(name, stdin="")     # run a stored quote
+hypervm.send(name, message, **headers) # a message to a mailbox
+msg  = hypervm.receive(timeout=None)   # the next message in mine: headers and body
+```
+
+It is `client/hypervm.py` plus `self`, `send` and `receive`, about 60
+lines more.  Inside the jail it is mounted read-only at `/vms/lib`;
+`hyper-python` adds that to `PYTHONPATH`.  A VM for another language
+needs its own, or none: a program that speaks HTTP can do all of this
+with no library.
+
+### 5.5 Persistent receivers
+
+A program that waits in `for(y <= self)` for messages would be killed
+at its wall clock.  The calculus's persistent receiver is already in
+hypervm in another form: `PUT` the code, and every `GET <hash>` with
+stdin is a send to it, with the node's own accept loop as the
+`for(y <= x)`.  So a server is stored code the node runs once per
+message, not a process that lives.  Mailboxes are for runs that are
+alive and expecting an answer.  Every process stays finite, which
+section 6 needs.
+
+### 5.6 Cross-node sends are not hypervm's
+
+A program's node name is a local socket.  A send to another node has
+to go through something that knows addresses, and that is the node
+manager.  The operator may mount a second socket into the jail, say at
+`/network`; hypervm does not know what it is, and a send on it passes
+the manager's gate and price.  hypervm stays ignorant of the address
+space.
+
+### 5.7 Outside the jail
+
+Without `-j` every program runs as the same user on the same
+filesystem and can list `CODEDIR`, so it can read every mailbox.
+Names are capabilities only under the jail.  README "Security boundary"
+already says that programs can see each other without `-j`; this
+sharpens it.
+
+Cost: ~70 lines in `vmexec.c` (the method in `parse_request`, the
+mailbox, the write and the cleanup), ~20 lines for the mounts and the
+environment, two lines in `hypervm.c` to pass `ADDRESS` down, ~60 lines
+of Python.
+
+## 6. Budgets that divide
+
+### 6.1 The rule
+
+A run's budget is what its parent gave it out of the parent's
+remaining budget, never a fresh copy of the node's limits.  The budget
+of an outer request is the node's limits, or less if the request asks.
+Then the whole tree under an outer request lives inside what the
+request bought, and another process can depend on a run for exactly
+its budget.  Nothing lives past the outer deadline.
+
+The budget is a vector:
+
+| Part        | Kind       | Inherited how                                            |
+|-------------|------------|----------------------------------------------------------|
+| wall clock  | a deadline | whole: a child's deadline is at most its parent's        |
+| CPU seconds | consumed   | divided: the parent gives a share and has that much less |
+| memory      | consumed   | divided under the jail (6.3); per process without it     |
+| processes   | consumed   | divided under the jail; per user without it              |
+
+A request names what it asks or gives:
+
+```
+budget: wall=10 cpu=5 mem=256 procs=8
+```
+
+Any subset; seconds, seconds, MiB, a count.  On an outer request it is
+clamped to the node's limits.  On a request with `from`, it is clamped
+to the parent's remaining, and the parent's remaining is reduced by
+what it gave.  Absent from inside, the child gets all of the parent's
+remaining, which is right for one child and wrong for a fan-out, and
+that is the parent's problem.  The Result reports what was granted.
+
+### 6.2 The run record
+
+vmexec keeps one small file per live run, `<codedir>/.runs/<self-name>`:
+the parent's name, the deadline, the remaining CPU, memory and
+process allowance, and the count of children.  It is written at the
+start, read and updated under `flock` at each inner send, and removed
+at the end.  It is not mounted into the jail, so a program cannot edit
+its own budget.  A `from` that names no record is `400`.
+
+### 6.3 Enforcement
+
+Wall clock and CPU are vmexec's already: the deadline and `RLIMIT_CPU`,
+now set from the budget instead of the options.  Memory and processes
+cannot be divided with `setrlimit`: `RLIMIT_AS` is per process and
+`RLIMIT_NPROC` is per user, and every program is `nobody`.  Under the
+jail they can: nsjail puts each run in a cgroup, cgroups are
+hierarchical budgets by design, and a child's cgroup nested under its
+parent's is exactly "the subtree's total stays inside the parent's",
+enforced by the kernel, with the subtree's consumption readable
+afterwards.  vmexec passes the parent's cgroup as the child's parent
+(nsjail's `cgroup_*_parent` options; to verify when built).  Outside
+the jail only wall clock and CPU divide, which is fine for the
+development case the unjailed node is.
+
+### 6.4 What it settles
+
+- One run cannot outspend the request that started it, so the manager
+  can price the outer request and ignore the tree (issue 1 of section
+  8).
+- Every live process descends from an outer request with a finite
+  budget, so nothing lives forever (issue 5).
+- A parent that wants a reply waits for it, and waiting is safe, since
+  the child finishes inside the parent's clock.  A parent that exits
+  early has declined the reply, so a mailbox dying with its run loses
+  nothing anyone wanted (issue 10).
+- A run waiting at the `-n` cap for a child that cannot get a slot
+  ends at its deadline at the latest (issue 11).
+
+The calculus stays clean: the budget is a property of the unquote, not
+of the term.  `*y` under budget b can start `*z` under b′ ≤ b, with b
+reduced; the term never mentions b.
+
+Cost: ~30 lines in `vmexec.c` and some nsjail configuration.
+
+## 7. The decisions
+
+| # | Decision                              | Choice                                                                                       | Why |
+|---|---------------------------------------|----------------------------------------------------------------------------------------------|-----|
+| 1 | Does `POST` keep the code file?       | No.  `POST` runs once and deletes.  `PUT` keeps, under the hash.  A `GET` that finds nothing is `404` and the client sends the bytes. | A name carries its process; a hash is a handle.  Keeping is a cache question, and explicit is simpler than a pruning policy. |
+| 2 | What a mailbox is made of             | A directory; one file per message, renamed into place.                                       | One whole quoted process at a time, not a byte stream.  Atomic, many senders, nothing blocks, and `ls` shows it. |
+| 3 | What a mailbox message holds          | The request as it arrived, headers and body.                                                 | The envelope passes through untouched, between programs as between a client and the node. |
+| 4 | What a name is made of                | A stored program: the hash of its bytes.  A run: 128 random bits.                           | The first names a quote; the second is fresh and unguessable.  The length tells them apart. |
+| 5 | How long a run can be depended on     | For its budget, which is part of its parent's.                                              | Finite trees; no orphans past the outer deadline; the outer price covers the tree. |
+| 6 | Long-lived receivers                  | None.  A server is stored code the node runs once per message.                              | The node's accept loop is the persistent receive; every process stays finite. |
+| 7 | Who may send to a name                | Whoever holds it.                                                                            | Names are capabilities, as in the calculus.  The jail is what makes them so. |
+| 8 | Cross-node sends                      | Not hypervm's.  The manager's socket may be mounted in; hypervm does not know what it is.    | The VM knows nothing of the address space. |
+
+## 8. The issues, and where each lands
+
+| #  | Issue                                                        | Lands                                               |
+|----|--------------------------------------------------------------|-----------------------------------------------------|
+| 1  | Inner sends bypass the manager: no gate, no price, no receipt for what a run spawns | Section 6: the outer request's budget bounds the tree; the manager prices the outer request. |
+| 2  | Attribution: which run sent this                             | 5.3: `from`, proved by holding the name.            |
+| 3  | Cross-node sends need addresses                              | 5.6: the manager's, through a mounted socket.       |
+| 4  | Mailboxes are readable by all programs without the jail      | 5.7: names are capabilities only under `-j`.        |
+| 5  | A long-lived receiver dies at the wall clock                 | 5.5: stored code run per message.                   |
+| 6  | Byte equality is not structural equivalence                  | Section 4: bytes now; a normalizer per language later. |
+| 7  | A hash does not travel                                       | Section 4: messages carry quotes; a fetch by hash is a network question. |
+| 8  | Two kinds of name: a program's and a run's                   | Decision 4.                                         |
+| 9  | The interpreter is not in the name                           | Section 4: the content type travels with the request. |
+| 10 | Orphans and lost replies                                     | 6.4: a parent that wants a reply waits; a child finishes inside the parent's clock. |
+| 11 | Deadlock at the `-n` cap                                     | 6.4: ends at the deadline; the budget prevents it.  |
+| 12 | The calculus is unordered; a mailbox is ordered              | 5.2: a refinement, not a conflict.                  |
+
+## 9. Order of work
+
+Each step leaves the node working and tested, and moves its protocol
+text into PROTOCOL.md.
+
+1. **Names that are quotes.**  SHA-256; `PUT` by hash; `location`;
+   the client.  Tests: `PUT` then `GET` by hash; `GET` of a hash not
+   held; two `PUT`s of one program.  ~150 lines.
+2. **Names in scope.**  Self-names, mailboxes, `SEND`, `from`, the
+   mounts, the environment, the runtime library.  Tests: a program that
+   runs a child and reads its Result; a program that sends to a sibling
+   that receives; `SEND` to a dead name; `from` that does not check.
+   ~150 lines of C, ~60 of Python.
+3. **Budgets that divide.**  The run record, `budget`, the clamping,
+   the Result's report; nested cgroups under the jail.  Tests: a child
+   cannot outlive its parent; CPU given is CPU gone; a fan-out that
+   asks for too much is clamped; under `-j`, memory and processes of
+   the subtree stay inside the parent's.  ~30 lines and configuration.
+
+The node manager is not touched.  Its `/vm` sends an outer request and
+reads a Result, as before; it may pass a `budget` when it wants to
+price by it.
+
+## 10. Protocol additions, as they will read in PROTOCOL.md
+
+### Methods
+
+- `PUT`: write the code to `<codedir>/<sha256 of the code>`.  Reply
+  `202` with `location: <that name>`.  The `code-path` is ignored;
+  send `-`.
+- `GET <name>`: run `<codedir>/<name>`.  `404` if the node does not
+  hold it; send the code with `POST`, or `PUT` it first.
+- `SEND <name>`: deliver the body to the mailbox of the live run named.
+  Reply `202` with `location: <message name>`; `404` if no such run.
+
+### Headers
+
+| Field    | Methods            | Meaning |
+|----------|--------------------|---------|
+| `from`   | any                | The sender's self-name.  `400` if it names no live run.  On `POST` and `GET`, the new run is a child of the sender.  On `SEND`, kept in the message for the receiver. |
+| `budget` | `POST`, `GET`      | `wall=<s> cpu=<s> mem=<MiB> procs=<n>`, any subset.  Clamped to the node's limits, or with `from` to the parent's remaining. |
+
+### Names
+
+A stored program's name is the SHA-256 of its bytes, 64 hex characters.
+A run's name is 32 hex characters, random.  A message's name is the
+SHA-256 of its file, 64 hex characters.
+
+### The mailbox
+
+`<codedir>/<self-name>/`, made before the run and removed after it.
+One file per message, `<16 hex microseconds>-<message name>`, holding
+the `SEND` request's headers and body without its request line.
+
+### What the program sees
+
+The environment holds `HYPERVM_SELF`, `HYPERVM_NODE` and
+`HYPERVM_MAILBOX`.  Under `-j` the node's socket is at `/node`, the
+mailbox at `/self` (read-write), and the runtime library at `/vms/lib`.
+
+### Reply: JSON mode
+
+Two fields join the Result: `"self"`, the run's name, and
+`"children"`, the number of runs it started.  Under `-j` the subtree's
+totals may follow once the cgroup provides them; which fields is
+decided when it is built.  `"budget"` reports what was granted:
+`{"wall": <s>, "cpu": <s>, "mem": <MiB>, "procs": <n>}`.

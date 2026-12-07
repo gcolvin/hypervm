@@ -202,3 +202,7 @@ from that time.
 HyperCycle node manager built on this: authentication, payment and
 receipts in front of the VM.  It uses `client/hypervm.py`; hypervm does
 not depend on it.
+
+[DESIGN.md](DESIGN.md) is the proposed next step: hypervm read as the
+rho calculus, and the three small changes that make it the calculus
+rather than one rule of it.  Nothing in it is built yet.
