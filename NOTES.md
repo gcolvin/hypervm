@@ -229,6 +229,68 @@ could not run anything.  `make test` as root now passes.
 
 The manager is capped in this form as of 6 December 2026.
 
+## Where this stopped
+
+8 December 2026.  Unpaid work, wrapped cleanly so it can be picked up
+later, by me or by whoever the company sends.  Read in this order:
+README (what it is and how to run it), PROTOCOL.md (the contract),
+DESIGN.md (why it is shaped this way), this file (the history).
+
+What exists and is verified, all by `make test`, 63 cases, on Linux as
+root with programs as `nobody`, on Linux as one unprivileged user, and
+on macOS:
+
+- The node: `hypervm` and `vmexec`, POST/PUT/GET/SEND, names (hashes,
+  self-names, identities), mailboxes, `from`, `self`, budgets that
+  divide, the Result with `self`, `children` and `budget`.
+- `hyper-python` with the runtime library (`client/hypervm.py`:
+  `self`, `parent`, `run`, `spawn`, `send`, `receive`).
+- `hyper-rust`: native, walled (no std, no unsafe, the runtime in
+  `rust/hypervm.rs` as the only door), cached by source hash.
+- `hyper-wasm`: metered (fuel from the budget, memory capped), cached
+  compiled modules.
+- hypervm-manager's 76 tests still pass against this node; it is
+  capped and untouched.
+
+What exists and is not verified, because it needs a Linux machine
+with nsjail, Docker and cgroup v2, which there was not:
+
+- The jail: `test/jail.sh` (eight cases, three of them new: `/node`,
+  `/names`, a child through the jail), `jail/nsjail.cfg`, the mounts
+  vmexec adds (`/names`, `/cache`, `/node`).  The seccomp policy was
+  tuned against `python3`; expect `rustc`, `cc` and wasmtime's JIT to
+  need syscalls it does not list.
+- `sample/Dockerfile` and hypervm-manager's `docker-compose.yaml`.
+- `-g`: the budget's memory and processes as nsjail cgroup limits.
+
+What comes next, in order, when the work resumes:
+
+1. **Raise the jail.**  A Linux box with nsjail: run `make test-jail`,
+   fix the seccomp policy for the three VMs, build the container.  One
+   day, most of it waiting for builds.
+2. **The cgroup tree in vmexec** (DESIGN.md 6.3, section 11 item 3):
+   a cgroup per run with its own processes in a leaf and its children
+   beside the leaf, limits on the run's cgroup, `cpu.stat` polled and
+   `cgroup.kill` at the grant.  Replaces `-g`.  100 to 150 lines; the
+   same box as item 1.
+3. **`hyper-wasm`, the two missing pieces:** report fuel used (the C
+   API, `libwasmtime`, not the command line), which is what a receipt
+   a third party can check by replay would carry; and `send`, `run`,
+   `receive` as host functions, so a wasm program is not a leaf.
+4. **`hyper-rust`, the same door:** `send`, `run`, `receive` in
+   `rust/hypervm.rs`, over the node's socket, inside the runtime where
+   unsafe is allowed.
+5. **A metered Python:** `python.wasm` under `hyper-wasm`, precompiled
+   into the cache.  Twenty lines and a download.
+6. **The manager**, if it is ever uncapped: take the new client, pass a
+   `budget`, put fuel in the receipt.
+
+What was decided and should not be relitigated without reading
+DESIGN.md first: names are quotes or addresses, never both; a run's
+lifetime is its budget; `POST` keeps nothing; a mailbox is a directory;
+the envelope passes through untouched; the node is below both the rho
+and the actor readings.
+
 ## Next: the calculus
 
 Part 2 is live again, from the VM side.  DESIGN.md (6 December 2026)

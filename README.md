@@ -264,12 +264,22 @@ not deterministic; a `test-agent` failure means "look", not "broken".
 
 ## Status
 
-MVP: a small team can run this behind an agent framework and let models
-ship code to it.  Shown to work with a local qwen2.5-coder:7b writing
-the programs (NOTES.md).
+Paused on 8 December 2026, at a clean stopping point.  NOTES.md "Where
+this stopped" says what is verified, what is not, and what comes next,
+in order, for whoever picks it up.
 
-Not yet verified: `sample/Dockerfile`, and with it `make test-jail`,
-since nsjail only builds there.  Both need a machine with Docker.
+What works, verified by `make test` on Linux (as root with programs as
+`nobody`, and as one unprivileged user) and on macOS: the node, the
+three VMs, names and mailboxes, budgets, the Python runtime library
+and the Rust runtime.  A small team can run this behind an agent
+framework and let models ship code to it; shown to work with a local
+qwen2.5-coder:7b writing the programs (NOTES.md).
+
+Not yet verified, because it needs a Linux machine with nsjail or
+Docker: the jail (`make test-jail`), `sample/Dockerfile`, and `-g`.
+The jail's seccomp policy was tuned against `python3`; `rustc` with
+its linker and wasmtime with its JIT will want syscalls it does not
+list yet.
 
 Known gaps:
 
