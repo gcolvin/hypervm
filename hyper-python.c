@@ -6,9 +6,15 @@
 // program's input() and print() talk to the client.  Everything after the
 // code file (e.g. --hyper <json>) is passed through in sys.argv.
 //
-// A real deployment would want to restrict the interpreter (no network,
-// no filesystem, time and memory limits) before exec'ing it; this one
-// relies on whatever sandbox hypervm itself runs inside.
+// This VM restricts nothing itself, and neither do the others: vmexec
+// confines every VM the same way before exec'ing it (the budget's limits,
+// an unprivileged uid, a session it can kill, and with -j the jail: no
+// network, a read-only system, a seccomp policy), so the sandbox is the
+// node's, not each language's.  Python has no sandbox of its own to add;
+// a Python program is a native process with the whole system-call
+// surface, and the kernel is the only wall around it.  See README
+// "Security boundary" and, for the language that carries its own wall,
+// hyper-wasm.c.
 #include "vmutils.h"
 
 int main(int argc, char** argv)
