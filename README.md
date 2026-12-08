@@ -100,7 +100,7 @@ OpenAI-compatible endpoint (Ollama, LM Studio) from the environment.
 | `-c` (vmexec)   | 10 s    | CPU-time limit (`RLIMIT_CPU`). |
 | `-m` (vmexec)   | 512 MB  | Address-space limit (`RLIMIT_AS`).  Not applied on macOS. |
 | `-f` (vmexec)   | 16 MB   | Largest file the program may write. |
-| `-p` (vmexec)   | 32      | Processes the program's user may have.  Stops fork bombs. |
+| `-p` (vmexec)   | 32      | Processes the programs may add, all of them together, on top of what their user already runs.  Stops fork bombs. |
 | `-o` (vmexec)   | 1 MB    | Most stdout and stderr returned.  More sets `truncated`. |
 | `-r` (vmexec)   | 10 s    | Time a client has to send its request.  Then `408`. |
 | `-u` (vmexec)   | nobody  | User to run programs as, when hypervm starts as root. |

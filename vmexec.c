@@ -14,7 +14,8 @@
 //       -c SECONDS   CPU-time limit, RLIMIT_CPU (10)
 //       -m MBYTES    address-space limit, RLIMIT_AS (512)
 //       -f MBYTES    largest file the VM may write, RLIMIT_FSIZE (16)
-//       -p COUNT     processes the VM's user may have, RLIMIT_NPROC (32)
+//       -p COUNT     processes the programs may add, RLIMIT_NPROC: all of
+//                    them together, on top of what their user already runs (32)
 //       -o MBYTES    most stdout/stderr kept in a JSON reply (1)
 //       -r SECONDS   time allowed to receive the request (10)
 //       -u USER      run the VM as this user if vmexec is root (nobody)
@@ -75,6 +76,9 @@
 #include <sys/time.h>
 #include <sys/file.h>
 #include <dirent.h>
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 
 #define MAX_LINE    (64*1024)   // longest header line we accept
 #define MAX_HEADERS 32
@@ -512,6 +516,35 @@ static long end_run(void)
 
 // ---- running the VM --------------------------------------------------------
 
+// how many processes a user has now.  RLIMIT_NPROC is a cap on the user's
+// total, so when programs run as the node's own user the budget has to
+// sit on top of what that user already runs: a desktop user has hundreds,
+// and a cap below that makes every fork fail (rustc could not start).
+static long user_processes(uid_t uid)
+{
+   long n = 0;
+#ifdef __APPLE__
+   int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_UID, (int)uid };
+   size_t size = 0;
+   if (sysctl(mib, 4, NULL, &size, NULL, 0) == 0)
+      n = (long)(size / sizeof(struct kinfo_proc));
+#else
+   DIR* d = opendir("/proc");
+   if (d) {
+      struct dirent* e;
+      while ((e = readdir(d))) {
+         if (!isdigit((unsigned char)e->d_name[0])) continue;
+         char p[NAME_MAX + 16];
+         snprintf(p, sizeof p, "/proc/%s", e->d_name);
+         struct stat st;
+         if (stat(p, &st) == 0 && st.st_uid == uid) ++n;
+      }
+      closedir(d);
+   }
+#endif
+   return n;
+}
+
 static void set_limit(int resource, rlim_t value)
 {
    struct rlimit rl = { value, value };
@@ -528,8 +561,15 @@ static void confine(void)
    set_limit(RLIMIT_CORE,  0);
 #ifdef RLIMIT_NPROC
    // per user, not per run: every program is the VM user, so this caps
-   // them all together.  The budget's procs is real only under cgroups.
-   set_limit(RLIMIT_NPROC, (rlim_t)Cfg.nproc);
+   // them all together.  As root the VM user is nobody, who runs nothing
+   // but programs; as the node's own user the cap sits on top of what the
+   // user already runs.  The budget's procs is real only under cgroups.
+   {
+      rlim_t cap = (rlim_t)Cfg.nproc;
+      if (geteuid() != 0)
+         cap += (rlim_t)user_processes(getuid());
+      set_limit(RLIMIT_NPROC, cap);
+   }
 #endif
 #ifndef __APPLE__   // RLIMIT_AS on macOS breaks dyld; rely on CPU/wall there
    set_limit(RLIMIT_AS,    (rlim_t)Run.budget.mem << 20);
