@@ -54,17 +54,28 @@ exchange was scripted.  That is the bar the MVP was set at.
 
 ## Languages
 
-Python is the MVP language because that is where AI components live.
-Follow-on languages are hard to predict, but two directions are clear:
+Three, settled in December 2026, and the split is not by language but
+by whether the code travels:
 
-- **Rust** for high-stakes, high-performance work.  `hyper-rust` is a
-  proof of concept and stays one until the compile step is sandboxed:
-  `rustc` on hostile source can run build scripts and proc macros.
-- **A carefully restricted, sandboxed language for truly portable code.**
-  This is the TODA-file-as-packet idea from part 2 in its smallest form:
-  code that any node can run with no trust in the sender beyond the
-  packet's own provenance.  Nothing has been built; two candidates are
-  weighed under "On the portable language" below.
+- **Python is the node's language.**  The manager, the AIMs, the
+  agents that drive a node: trusted code on a machine you run, behind
+  the gate and the price, where the AI and math libraries already are.
+  `hyper-python` is for that case, programs your own agents send to
+  your own node.  The libraries do not travel; they sit in services at
+  a name, and quotes call them.
+- **Rust is native, for performance with safety where it matters.**
+  `hyper-rust` compiles a source file with rustc once, caches the
+  binary by the source's hash, and runs it at full speed.  The compile
+  is inside the request's budget, so a node that compiles Rust is
+  configured to let rustc run.  Single files and std, on a node that
+  trusts what it compiles; rustc on hostile source can run build
+  scripts and proc macros, and that is what the jail is for.
+- **WebAssembly is the quote's language.**  The code that moves
+  between nodes: content-addressed, deterministic, metered by fuel,
+  safe by construction, written in whatever compiles to it, Rust and
+  Python included.  `hyper-wasm` is the metered path, and the first
+  VM where the bytes alone carry both the behavior and the cost.
+  "On the portable language" below has what is still open.
 
 Adding a language is adding one `hyper-<name>` executable; `vmexec` does
 not care what it is.

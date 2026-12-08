@@ -63,8 +63,9 @@
 // The VM is exec'd as:   hyper-<vm> <code-file> --hyper <json>
 // under setrlimit limits, as an unprivileged user when possible, and is
 // killed when the wall-clock limit passes.  Its environment names the
-// run (HYPERVM_SELF), the node (HYPERVM_NODE), the store (HYPERVM_NAMES)
-// and, for a run started by another, its parent (HYPERVM_PARENT).
+// run (HYPERVM_SELF), the node (HYPERVM_NODE), the store (HYPERVM_NAMES),
+// the VMs' cache (HYPERVM_CACHE), its budget (HYPERVM_BUDGET) and, for a
+// run started by another, its parent (HYPERVM_PARENT).
 //
 #include "vmutils.h"
 #include <poll.h>
@@ -367,6 +368,15 @@ static void setup_store(void)
    if (mkdir(p, 0700) == -1 && errno != EEXIST) fail("500 Internal Server Error", p);
    path_join(p, sizeof p, "%s/%s", Cfg.codedir, ".locks");
    if (mkdir(p, 0700) == -1 && errno != EEXIST) fail("500 Internal Server Error", p);
+   // a cache for the VMs (compiled programs, compiled modules): the VM
+   // user's, shared by every run, so a VM's second run of a program need
+   // not redo its first run's work.  Shared, so also a channel between
+   // runs; a node that must keep tenants apart from each other runs one
+   // node per tenant (README "Security boundary").
+   path_join(p, sizeof p, "%s/%s", Cfg.codedir, ".cache");
+   if (mkdir(p, 0700) == -1 && errno != EEXIST) fail("500 Internal Server Error", p);
+   uid_t uid; gid_t gid; vm_user(&uid, &gid);
+   if (geteuid() == 0 && chown(p, uid, gid) == -1) ERR("chown cache");
 }
 
 // A run record, codedir/.runs/<self>: one line,
@@ -788,10 +798,11 @@ static long num_arg(const char* s, const char* what)
 // the program's names and its budget, in its environment (and the jail's)
 static void run_environment(char* envs[], int* n, bool jailed)
 {
-   static char e[6][PATH_MAX + 32];
+   static char e[7][PATH_MAX + 32];
    int k = 0;
    snprintf(e[k], sizeof e[k], "HYPERVM_SELF=%s", Run.self); envs[(*n)++] = e[k++];
    snprintf(e[k], sizeof e[k], "HYPERVM_NAMES=%s", jailed ? "/names" : Cfg.codedir); envs[(*n)++] = e[k++];
+   snprintf(e[k], sizeof e[k], "HYPERVM_CACHE=%s%s", jailed ? "/cache" : Cfg.codedir, jailed ? "" : "/.cache"); envs[(*n)++] = e[k++];
    snprintf(e[k], sizeof e[k], "HYPERVM_BUDGET=wall=%ld cpu=%ld mem=%ld procs=%ld",
             Run.budget.wall, Run.budget.cpu, Run.budget.mem, Run.budget.procs); envs[(*n)++] = e[k++];
    if (Run.parent[0]) {
@@ -960,9 +971,9 @@ int main(int argc, char** argv)
    // CODE to it), so the VM sees /code/<basename>; the store is mounted
    // at /names and the node's socket at /node.  The VM binary is mounted
    // by the config, so its in-jail path is /vms/hyper-<name>.
-   char jail_code[PATH_MAX], jail_vm[PATH_MAX], code_bind[PATH_MAX], names_bind[PATH_MAX], node_bind[PATH_MAX];
-   char* vmargv[40];
-   char* envs[8]; int nenv = 0;
+   char jail_code[PATH_MAX], jail_vm[PATH_MAX], code_bind[PATH_MAX], names_bind[PATH_MAX], node_bind[PATH_MAX], cache_bind[PATH_MAX];
+   char* vmargv[48];
+   char* envs[9]; int nenv = 0;
    const char* exe;
    if (Cfg.jail) {
       const char* base = strrchr(code, '/'); base = base ? base + 1 : code;
@@ -970,12 +981,14 @@ int main(int argc, char** argv)
       path_join(jail_vm,   sizeof jail_vm,   "/vms/hyper-%s%s", Req.vm, "");
       path_join(code_bind, sizeof code_bind, "%s:%s", code, jail_code);
       path_join(names_bind, sizeof names_bind, "%s:%s", Cfg.codedir, "/names");
+      path_join(cache_bind, sizeof cache_bind, "%s/.cache:%s", Cfg.codedir, "/cache");
       run_environment(envs, &nenv, true);
       int n = 0;
       vmargv[n++] = "nsjail";
       vmargv[n++] = "--config";     vmargv[n++] = (char*)Cfg.jail;
       vmargv[n++] = "--bindmount_ro"; vmargv[n++] = code_bind;
       vmargv[n++] = "--bindmount";  vmargv[n++] = names_bind;
+      vmargv[n++] = "--bindmount";  vmargv[n++] = cache_bind;
       if (Cfg.address && Cfg.address[0] == '/') {
          path_join(node_bind, sizeof node_bind, "%s:%s", Cfg.address, "/node");
          vmargv[n++] = "--bindmount"; vmargv[n++] = node_bind;

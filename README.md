@@ -194,11 +194,16 @@ executable; vmexec does not care what it is.
 
 - `hyper-python` — the MVP language.  Twenty lines: exec `python3` on
   the file.  All limits live in vmexec, not here.
-- `hyper-rust` — **proof of concept only.**  Compiles with `rustc` and
-  runs the result.  `rustc` runs under the program's limits, which it
-  often exceeds; the smoke test reports this and does not fail.  Compile
-  errors are not reported well.  Kept as a sketch of a compile-then-run
-  VM.  See the comment at the top of the file.
+- `hyper-rust` — **native Rust.**  Compiles the source with `rustc`,
+  once per source, caches the binary by the source's hash, and runs it
+  at full speed.  The compile is inside the request's budget, so a node
+  that compiles Rust needs limits that let `rustc` run (the smoke test
+  uses `-t 120 -c 120 -m 4096 -p 64`); a cached program needs only its
+  own.  Compile errors reach the client as exit 1 and `rustc`'s
+  diagnostics on stderr.  Single files and std only: no crates, build
+  scripts or proc macros, and the last two are why a node that
+  compiles strangers' Rust runs it under `-j`.  Needs `rustc` on the
+  PATH (and in the jail's `/usr`).
 - `hyper-wasm` — **metered.**  Runs a `.wasm` binary or `.wat` text
   with a WASI `_start` under [wasmtime](https://wasmtime.dev), with the
   run's budget turned into what the runtime enforces exactly: `cpu`
@@ -214,18 +219,24 @@ executable; vmexec does not care what it is.
   needs wasmtime's C API rather than its command line.  Needs
   `wasmtime` on the PATH (and in the jail's `/usr`).
 
-Python is where AI components live today.  Rust fits high-stakes,
-high-performance work once the compile step is sandboxed.  WebAssembly
-is where a budget stops being a kernel matter: fuel is gas without the
-price list, and a receipt that names fuel names a cost a third party
-can check by replay.  NOTES.md "On the portable language" has the
-larger question.
+Python is where the node's own code and the AI libraries live; Rust is
+native performance with safety where it matters; WebAssembly is the
+language of code that travels, where a budget stops being a kernel
+matter: fuel is gas without the price list, and a receipt that names
+fuel names a cost a third party can check by replay.  NOTES.md
+"Languages" says why the split is by whether the code travels, not by
+language.
+
+The VMs share a cache, `CODEDIR/.cache`, the VM user's: compiled Rust
+binaries by source hash, wasmtime's compiled modules.  It is shared
+between runs, so it is also a channel between them; a node that must
+keep tenants apart from each other is one node per tenant.
 
 ## Tests
 
 | Command           | Needs                         | What it checks |
 |-------------------|-------------------------------|----------------|
-| `make test`       | python3; wasmtime for 4 cases | 52 deterministic cases: both reply modes, stdin, exit and stderr reporting, storing by hash, identities, names and mailboxes (a program that runs, names and messages children; two receivers on one name), budgets that divide, every limit, the connection cap, request validation, and with wasmtime a metered program, fuel running out, memory growth refused. |
+| `make test`       | python3; rustc for 4 cases, wasmtime for 4 | 56 deterministic cases: both reply modes, stdin, exit and stderr reporting, storing by hash, identities, names and mailboxes (a program that runs, names and messages children; two receivers on one name), budgets that divide, every limit, the connection cap, request validation; with rustc a program compiled, cached and rerun without compiling, and a compile error returned; with wasmtime a metered program, fuel running out, memory growth refused. |
 | `make test-agent` | a model (`OPENAI_BASE_URL` or `ANTHROPIC_API_KEY`) | A real model writes programs for four tasks with known answers; the node runs them; the test checks the answers.  A fifth task must either be stopped by the node or come out right.  Reports whether the retry loop fired. |
 | `make test-jail`  | Linux, nsjail                 | A jailed program cannot read host files, open a socket, see other processes, or write outside `/tmp`, and is still killed at the limits. |
 

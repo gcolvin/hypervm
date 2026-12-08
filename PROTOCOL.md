@@ -195,6 +195,7 @@ Its environment names what it holds:
 | `HYPERVM_NAMES`  | the directory that holds mailboxes and stored code (`CODEDIR`; `/names` under the jail).  A name's mailbox is `$HYPERVM_NAMES/<name>`. |
 | `HYPERVM_PARENT` | the run that started it, when started with `from` |
 | `HYPERVM_BUDGET` | what it was granted, `wall=<s> cpu=<s> mem=<MiB> procs=<n>` |
+| `HYPERVM_CACHE`  | a directory for what a VM keeps between runs (compiled programs, compiled modules): the VM user's, shared by every run.  `CODEDIR/.cache`; `/cache` under the jail. |
 
 `client/hypervm.py` reads these.  A program that imports it can run,
 spawn and name children, send to any name it holds, and receive on its
@@ -204,8 +205,8 @@ library.
 
 With `-j`, the program runs inside nsjail instead.  See `jail/README.md`.
 The code file is then at `/code/<basename>`, the VM at
-`/vms/hyper-<vm>`, the store at `/names`, and the node's socket at
-`/node`.
+`/vms/hyper-<vm>`, the store at `/names`, the cache at `/cache`, and
+the node's socket at `/node`.
 
 After the program exits, vmexec reads and discards up to 1 MiB of unread
 client input for up to 500 ms.  Then it closes.  This stops the close

@@ -44,7 +44,17 @@ int main(int argc, char** argv)
    int n = 0;
    args[n++] = "wasmtime";
    args[n++] = "run";
-   args[n++] = "-C"; args[n++] = "cache=n";    // no compilation cache: nothing written, nothing shared
+   // compiled modules are cached in the VMs' cache when there is one, so
+   // a module that arrives often (an interpreter, say) compiles once;
+   // without it nothing is written anywhere
+   static char xdg[PATH_MAX + 32];
+   const char* cache = getenv("HYPERVM_CACHE");
+   if (cache && *cache) {
+      snprintf(xdg, sizeof xdg, "XDG_CACHE_HOME=%s", cache);
+      putenv(xdg);
+   } else {
+      args[n++] = "-C"; args[n++] = "cache=n";
+   }
    // wasmtime reserves gigabytes of address space per linear memory for
    // guard pages; under RLIMIT_AS that fails, so memories are dynamic and
    // bounds-checked instead, and growing past the budget traps

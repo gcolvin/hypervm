@@ -8,7 +8,7 @@ What the jail adds to vmexec's own limits:
 
 | Concern | Without `-j` | With `-j` |
 |---------|--------------|-----------|
-| Filesystem | The host's, as the VM's uid sees it | Read-only `/usr`, `/lib`, `/bin`; the one code file; the store at `/names` (mode 0711: open what you hold a name for, list nothing); the node's socket at `/node`; empty `/tmp` and `/dev`; nothing else |
+| Filesystem | The host's, as the VM's uid sees it | Read-only `/usr`, `/lib`, `/bin`; the one code file; the store at `/names` (mode 0711: open what you hold a name for, list nothing); the VMs' cache at `/cache`, shared by every run; the node's socket at `/node`; empty `/tmp` and `/dev`; nothing else |
 | Network | The host's | None (`clone_newnet`) |
 | Other processes | Visible, signalable if same uid | None (`clone_newpid`); `/proc` shows only the program |
 | Identity | vmexec's `-u` user, or the node's | uid 65534 in a user namespace |
@@ -20,6 +20,7 @@ What the jail adds to vmexec's own limits:
     nsjail --config jail/nsjail.cfg \
            --bindmount_ro <codedir>/<file>:/code/<file> \
            --bindmount <codedir>:/names \
+           --bindmount <codedir>/.cache:/cache \
            --bindmount <socket>:/node \
            --env HYPERVM_SELF=... --env HYPERVM_NAMES=/names --env HYPERVM_NODE=/node ... \
            --rlimit_cpu <budget> --rlimit_as <budget> --rlimit_nproc <-p> \

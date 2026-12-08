@@ -4,7 +4,8 @@
 # Starts a server on a local socket with short limits and exercises JSON
 # mode (the default), streaming mode, PUT+GET by hash, identities, names
 # (self, mailboxes, SEND, from), budgets, the resource limits, the
-# connection cap, request validation, and Rust if rustc exists.
+# connection cap, request validation, Rust if rustc exists, and wasm if
+# wasmtime exists.
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 BIN=$HERE/build
@@ -272,23 +273,45 @@ PY
 check "connection cap (503)"          "HTTP/1.1 503 Service Unavailable" "$(cat "$TMP/cap.out")"
 sleep 2.5   # let the sleepers finish before the next tests
 
-# ---- Rust (proof of concept) ------------------------------------------------
+# ---- Rust, native -----------------------------------------------------------
 
-# Informational only: hyper-rust is a proof of concept, and rustc now runs
-# under the same limits as the program (CPU, file size, process count),
-# which it may well exceed.  That is the point -- compiling untrusted code
-# needs its own sandbox and budget -- so this reports but never fails.
+# hyper-rust compiles with rustc inside the request's budget and caches the
+# binary by the source's hash.  rustc needs more than the limits above, so
+# this runs a second node with limits that let it compile.  Needs rustc
+# on the PATH; skips otherwise.
 if command -v rustc >/dev/null 2>&1; then
-   request POST hello.rs rust 'fn main() { println!("Hello from Rust"); }
-' >"$TMP/rust.http"
-   out=$(send "$TMP/rust.http" | sed '1,/^\r$/d')
-   if [ "$(printf '%s' "$out" | field stdout 2>/dev/null)" = "Hello from Rust" ]; then
-      echo "info rust POC: compiled and ran under program limits"
-   else
-      echo "info rust POC: did not run under program limits (expected; exit=$(printf '%s' "$out" | field exit 2>/dev/null) signal=$(printf '%s' "$out" | field signal 2>/dev/null) timed_out=$(printf '%s' "$out" | field timed_out 2>/dev/null))"
-   fi
+   SOCK2=$TMP/sock2
+   "$BIN/hypervm" -n 4 "$SOCK2" "$BIN/vmexec" -t 120 -c 120 -m 4096 -p 64 -r 2 "$BIN" "$TMP/code2" >"$TMP/server2.log" 2>&1 &
+   SRV2=$!
+   i=0; while [ ! -S "$SOCK2" ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+   python3 - "$SOCK2" "$HERE/client" "$TMP/code2" <<'PY' >"$TMP/rust.out" 2>&1
+import sys, os, time, hashlib
+sock, client, codedir = sys.argv[1:4]
+sys.path.insert(0, client)
+from hypervm import HyperVM
+fails = 0
+def check(name, expected, actual):
+    global fails
+    if expected == actual: print("ok   " + name)
+    else: print("FAIL " + name); print("  expected: %r" % (expected,)); print("  actual:   %r" % (actual,)); fails += 1
+vm = HyperVM(sock, vm="rust", timeout=180)
+src = 'fn main() { println!("Hello from Rust"); }\n'
+t = time.time(); r = vm.run(src, name="hello.rs"); first = time.time() - t
+check("rust: compiles and runs", ("Hello from Rust\n", 0), (r.stdout, r.exit))
+h = hashlib.sha256(src.encode()).hexdigest()
+check("rust: the binary is cached by the source's hash", True, os.access(os.path.join(codedir, ".cache", "rust", h), os.X_OK))
+t = time.time(); r = vm.run(src, name="hello.rs"); second = time.time() - t
+check("rust: the second run does not compile", True, r.exit == 0 and second < first / 2)
+r = vm.run('fn main() { let x: i32 = "no"; }\n', name="bad.rs")
+check("rust: a compile error reaches the client", True, r.exit == 1 and "error" in r.stderr and "mismatched types" in r.stderr)
+sys.exit(fails)
+PY
+   nfails=$?
+   cat "$TMP/rust.out"
+   fails=$((fails + nfails))
+   kill "$SRV2" 2>/dev/null; wait "$SRV2" 2>/dev/null
 else
-   echo "info rust POC: skipped (no rustc)"
+   echo "info rust VM: skipped (no rustc)"
 fi
 
 # ---- WebAssembly, metered ---------------------------------------------------
