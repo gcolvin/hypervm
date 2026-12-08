@@ -10,9 +10,10 @@
 // env, exit).  `-F unsafe_code` forbids unsafe blocks and functions,
 // calls into `extern` blocks, inline and global assembly, `#[no_mangle]`
 // and its relatives, and cannot be allowed back from inside the source.
-// A stripped sysroot holds nothing but core, alloc, compiler_builtins and
-// the runtime, so there is no `std::net` to call and no crate to pull
-// one in.  So a program can compute and allocate, and can touch the
+// A stripped sysroot holds nothing but core, alloc, compiler_builtins
+// (and rustc_std_workspace_core, the alias of core that older toolchains'
+// compiler_builtins is built against) and the runtime, so there is no
+// `std::net` to call and no crate to pull one in.  So a program can compute and allocate, and can touch the
 // world only through what hypervm.rs exports.  The kernel's sandbox
 // around the process, vmexec's and the jail's, is the backstop for the
 // compiler's own bugs, since rustc is itself running on the stranger's
@@ -189,6 +190,7 @@ static void ensure_sysroot(const char* cache, const char* libdir)
       link_crates(from, "libcore-", CrateDir);
       link_crates(from, "liballoc-", CrateDir);
       link_crates(from, "libcompiler_builtins-", CrateDir);
+      link_crates(from, "librustc_std_workspace_core-", CrateDir);   // absent on newer toolchains
       char* argv[] = { "rustc", "--edition", EDITION, "--crate-type", "rlib", "--crate-name", "hypervm",
                        "-C", "panic=abort", "-O", "--sysroot", Sysroot, "-o", Runtime, runtime_src, NULL };
       if (run(argv) != 0) ERR("the runtime does not compile");

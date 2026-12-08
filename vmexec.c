@@ -76,9 +76,6 @@
 #include <sys/time.h>
 #include <sys/file.h>
 #include <dirent.h>
-#ifdef __APPLE__
-#include <sys/sysctl.h>
-#endif
 
 #define MAX_LINE    (64*1024)   // longest header line we accept
 #define MAX_HEADERS 32
@@ -516,33 +513,36 @@ static long end_run(void)
 
 // ---- running the VM --------------------------------------------------------
 
-// how many processes a user has now.  RLIMIT_NPROC is a cap on the user's
-// total, so when programs run as the node's own user the budget has to
-// sit on top of what that user already runs: a desktop user has hundreds,
-// and a cap below that makes every fork fail (rustc could not start).
-static long user_processes(uid_t uid)
+// how many processes the user has now, as the kernel counts them.
+// RLIMIT_NPROC is a cap on the user's total, so when programs run as the
+// node's own user the budget has to sit on top of what that user already
+// runs: a desktop user has hundreds, and a cap below that makes every
+// fork fail (rustc could not start).  What the kernel counts is not what
+// a listing shows (threads on Linux; on macOS, not all of what sysctl
+// lists), so ask it: under a soft limit L a fork succeeds only if the
+// count is below L, and a binary search over L with throwaway forks
+// finds the count.  A dozen or so forks, each exiting at once.
+static rlim_t user_processes(void)
 {
-   long n = 0;
-#ifdef __APPLE__
-   int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_UID, (int)uid };
-   size_t size = 0;
-   if (sysctl(mib, 4, NULL, &size, NULL, 0) == 0)
-      n = (long)(size / sizeof(struct kinfo_proc));
-#else
-   DIR* d = opendir("/proc");
-   if (d) {
-      struct dirent* e;
-      while ((e = readdir(d))) {
-         if (!isdigit((unsigned char)e->d_name[0])) continue;
-         char p[NAME_MAX + 16];
-         snprintf(p, sizeof p, "/proc/%s", e->d_name);
-         struct stat st;
-         if (stat(p, &st) == 0 && st.st_uid == uid) ++n;
+   struct rlimit rl;
+   if (getrlimit(RLIMIT_NPROC, &rl) == -1) return 0;
+   rlim_t lo = 0, hi = rl.rlim_cur;   // forks fail at lo and, unless the user is at the limit, succeed at hi
+   if (hi == RLIM_INFINITY || hi > (1 << 20)) hi = 1 << 20;
+   while (hi - lo > 1) {
+      rlim_t mid = lo + (hi - lo) / 2;
+      struct rlimit probe = { mid, rl.rlim_max };
+      if (setrlimit(RLIMIT_NPROC, &probe) == -1) break;
+      pid_t pid = fork();
+      if (pid == 0) _exit(0);
+      if (pid > 0) {
+         while (waitpid(pid, NULL, 0) == -1 && errno == EINTR) {}
+         hi = mid;
+      } else {
+         lo = mid;
       }
-      closedir(d);
    }
-#endif
-   return n;
+   setrlimit(RLIMIT_NPROC, &rl);
+   return hi - 1;      // the least limit a fork passes under is one more than the count
 }
 
 static void set_limit(int resource, rlim_t value)
@@ -566,8 +566,12 @@ static void confine(void)
    // user already runs.  The budget's procs is real only under cgroups.
    {
       rlim_t cap = (rlim_t)Cfg.nproc;
-      if (geteuid() != 0)
-         cap += (rlim_t)user_processes(getuid());
+      if (geteuid() != 0) {
+         struct rlimit rl;
+         cap += user_processes();
+         if (getrlimit(RLIMIT_NPROC, &rl) == 0 && cap > rl.rlim_max)
+            cap = rl.rlim_max;
+      }
       set_limit(RLIMIT_NPROC, cap);
    }
 #endif
