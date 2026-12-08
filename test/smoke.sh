@@ -110,11 +110,13 @@ else
 echo "skip limit: memory hog refused (RLIMIT_AS not applied on macOS)"
 fi
 
-out=$(run 'import os
+# the children stay alive: the cap is on live processes (whether a zombie
+# counts depends on the kernel), and vmexec kills what a run leaves behind
+out=$(run 'import os, time
 n = 0
 try:
     for i in range(200):
-        if os.fork() == 0: os._exit(0)
+        if os.fork() == 0: time.sleep(60); os._exit(0)
         n += 1
 except OSError: pass
 print(n)')
@@ -308,6 +310,7 @@ fn main() {
 """
 t = time.time(); r = vm.run(src, name="sort.rs", stdin="c a b"); first = time.time() - t
 check("rust: compiles and runs, with stdin and the environment", ('["a", "b", "c"] self=32\n', 0), (r.stdout, r.exit))
+if r.exit != 0: print("  stderr:   %r" % (r.stderr[-800:],))
 h = hashlib.sha256(src.encode()).hexdigest()
 check("rust: the binary is cached by the source's hash", True, os.access(os.path.join(codedir, ".cache", "rust", h), os.X_OK))
 t = time.time(); r = vm.run(src, name="sort.rs", stdin="z y"); second = time.time() - t
@@ -329,6 +332,7 @@ sys.exit(fails)
 PY
    nfails=$?
    cat "$TMP/rust.out"
+   [ "$nfails" -eq 0 ] || { echo "--- rust node log:"; tail -20 "$TMP/server2.log"; }
    fails=$((fails + nfails))
    kill "$SRV2" 2>/dev/null; wait "$SRV2" 2>/dev/null
 else

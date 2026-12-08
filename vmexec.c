@@ -625,6 +625,9 @@ static struct result run_vm(const char* exe, char* const argv[], int in_fd, int 
       struct timespec ts = { 0, 20 * 1000 * 1000 };
       nanosleep(&ts, NULL);
    }
+   // a run ends with its program: whatever it forked and left behind in
+   // its session goes too, so nothing outlives the wall limit
+   kill(-pid, SIGKILL);
    if (WIFEXITED(status))   r.exit = WEXITSTATUS(status);
    if (WIFSIGNALED(status)) r.signal = WTERMSIG(status);
    // RLIMIT_CPU delivers SIGXCPU; report it by name so clients needn't know

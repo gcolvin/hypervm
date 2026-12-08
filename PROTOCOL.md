@@ -183,8 +183,8 @@ The program runs under `setrlimit`: CPU, address space, file size, open
 files, process count, no core dumps.  It runs in its own session, as the
 node's `-u` user when the node runs as root.  The code file is
 world-readable, because the program's user must read it.  It lives in
-`<codedir>`.  When the wall-clock limit passes, the program and its whole
-session get SIGKILL.
+`<codedir>`.  When the program exits, or the wall-clock limit passes,
+its whole session gets SIGKILL: nothing it forked outlives the run.
 
 Its environment names what it holds:
 
