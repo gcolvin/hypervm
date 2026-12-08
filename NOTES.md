@@ -65,11 +65,14 @@ by whether the code travels:
   a name, and quotes call them.
 - **Rust is native, for performance with safety where it matters.**
   `hyper-rust` compiles a source file with rustc once, caches the
-  binary by the source's hash, and runs it at full speed.  The compile
-  is inside the request's budget, so a node that compiles Rust is
-  configured to let rustc run.  Single files and std, on a node that
-  trusts what it compiles; rustc on hostile source can run build
-  scripts and proc macros, and that is what the jail is for.
+  binary by the source's hash, and runs it at full speed, inside a
+  wall the type checker holds: no std, no unsafe in any form, and the
+  runtime in `rust/hypervm.rs` as the only door.  That is WASI's
+  capability model natively, enforced at compile time, with no fuel
+  but at full speed.  The compile is inside the request's budget, so a
+  node that compiles Rust is configured to let rustc run.  The kernel's
+  sandbox stays as the backstop for rustc's own bugs.  Single files;
+  no crates.
 - **WebAssembly is the quote's language.**  The code that moves
   between nodes: content-addressed, deterministic, metered by fuel,
   safe by construction, written in whatever compiles to it, Rust and

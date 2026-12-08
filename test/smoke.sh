@@ -273,12 +273,13 @@ PY
 check "connection cap (503)"          "HTTP/1.1 503 Service Unavailable" "$(cat "$TMP/cap.out")"
 sleep 2.5   # let the sleepers finish before the next tests
 
-# ---- Rust, native -----------------------------------------------------------
+# ---- Rust, native, walled ---------------------------------------------------
 
-# hyper-rust compiles with rustc inside the request's budget and caches the
+# hyper-rust compiles with rustc inside the request's budget, with no std,
+# no unsafe and the runtime in lib/rust as the only door, and caches the
 # binary by the source's hash.  rustc needs more than the limits above, so
-# this runs a second node with limits that let it compile.  Needs rustc
-# on the PATH; skips otherwise.
+# this runs a second node with limits that let it compile.  Needs rustc on
+# the PATH; skips otherwise.
 if command -v rustc >/dev/null 2>&1; then
    SOCK2=$TMP/sock2
    "$BIN/hypervm" -n 4 "$SOCK2" "$BIN/vmexec" -t 120 -c 120 -m 4096 -p 64 -r 2 "$BIN" "$TMP/code2" >"$TMP/server2.log" 2>&1 &
@@ -294,16 +295,36 @@ def check(name, expected, actual):
     global fails
     if expected == actual: print("ok   " + name)
     else: print("FAIL " + name); print("  expected: %r" % (expected,)); print("  actual:   %r" % (actual,)); fails += 1
-vm = HyperVM(sock, vm="rust", timeout=180)
-src = 'fn main() { println!("Hello from Rust"); }\n'
-t = time.time(); r = vm.run(src, name="hello.rs"); first = time.time() - t
-check("rust: compiles and runs", ("Hello from Rust\n", 0), (r.stdout, r.exit))
+vm = HyperVM(sock, vm="rust", timeout=300)
+src = """extern crate alloc;
+use alloc::vec::Vec;
+use hypervm::{println, read_to_string, env};
+fn main() {
+    let input = read_to_string();
+    let mut words: Vec<&str> = input.split_whitespace().collect();
+    words.sort();
+    println!("{:?} self={}", words, env("HYPERVM_SELF").map(|s| s.len()).unwrap_or(0));
+}
+"""
+t = time.time(); r = vm.run(src, name="sort.rs", stdin="c a b"); first = time.time() - t
+check("rust: compiles and runs, with stdin and the environment", ('["a", "b", "c"] self=32\n', 0), (r.stdout, r.exit))
 h = hashlib.sha256(src.encode()).hexdigest()
 check("rust: the binary is cached by the source's hash", True, os.access(os.path.join(codedir, ".cache", "rust", h), os.X_OK))
-t = time.time(); r = vm.run(src, name="hello.rs"); second = time.time() - t
-check("rust: the second run does not compile", True, r.exit == 0 and second < first / 2)
+t = time.time(); r = vm.run(src, name="sort.rs", stdin="z y"); second = time.time() - t
+check("rust: the second run does not compile", (True, '["y", "z"] self=32\n'), (second < first / 2, r.stdout))
 r = vm.run('fn main() { let x: i32 = "no"; }\n', name="bad.rs")
-check("rust: a compile error reaches the client", True, r.exit == 1 and "error" in r.stderr and "mismatched types" in r.stderr)
+check("rust: a compile error reaches the client, on the right line", True, r.exit == 1 and "mismatched types" in r.stderr and "program.rs:1:" in r.stderr)
+walls = [("unsafe",     'fn main() { unsafe { let p = 0 as *const u8; let _ = *p; } }', "usage of an `unsafe` block"),
+         ("std",        'use std::net::TcpStream; fn main() { let _ = TcpStream::connect("1.2.3.4:80"); }', "cannot find module or crate `std`"),
+         ("extern",     'extern "C" { fn socket(a: i32, b: i32, c: i32) -> i32; } fn main() { unsafe { socket(2,1,0); } }', "usage of an `unsafe` block"),
+         ("global_asm", 'core::arch::global_asm!(".quad 0"); fn main() {}', "usage of `core::arch::global_asm`"),
+         ("no_mangle",  '#[no_mangle] pub extern "C" fn getpid() -> i32 { 7 } fn main() {}', "declaration of a `no_mangle` function"),
+         ("allow",      '#![allow(unsafe_code)] fn main() { unsafe { core::arch::asm!("nop"); } }', "incompatible with previous forbid")]
+for name, bad, msg in walls:
+    r = vm.run(bad, name="wall.rs")
+    check("rust: the wall holds against " + name, (1, True), (r.exit, msg in r.stderr))
+r = vm.run('fn main() { panic!("boom {}", 1); }\n', name="panic.rs")
+check("rust: a panic is exit 101 with its message", (101, True), (r.exit, "boom 1" in r.stderr))
 sys.exit(fails)
 PY
    nfails=$?

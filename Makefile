@@ -37,10 +37,13 @@ else
 all: $(BINS)
 endif
 
-# the runtime library a program may import, beside the VMs (hyper-python.c)
-all: $(BUILD)/lib/hypervm.py
+# the runtime libraries a program may use, beside the VMs: the Python
+# module (hyper-python.c) and the Rust runtime and driver (hyper-rust.c)
+all: $(BUILD)/lib/hypervm.py $(BUILD)/lib/rust/hypervm.rs $(BUILD)/lib/rust/driver.rs
 $(BUILD)/lib/hypervm.py: client/hypervm.py | $(BUILD)
 	mkdir -p $(BUILD)/lib && cp $< $@
+$(BUILD)/lib/rust/%.rs: rust/%.rs | $(BUILD)
+	mkdir -p $(BUILD)/lib/rust && cp $< $@
 
 $(BUILD)/hypervm:      $(BUILD)/hypervm.o      $(BUILD)/vmutils.o
 $(BUILD)/vmexec:       $(BUILD)/vmexec.o       $(BUILD)/vmutils.o

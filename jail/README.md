@@ -37,6 +37,9 @@ VM binary is at `/vms/hyper-<vm>` and the runtime library at
 `/hypervm/vms` by default, which is where `sample/Dockerfile` puts them.
 Running elsewhere, change that `mount` line or bind your VMDIR to `/vms`.
 
+A VM's toolchain must be reachable inside the jail: `python3`, `rustc`
+and `cc`, `wasmtime` under `/usr`, since that is what the jail mounts.
+
 `-g` tells vmexec the jail has cgroups.  Then a run's memory and
 process budget are cgroup limits on its whole subtree, which is the
 only way those two divide for real (`RLIMIT_AS` is per process and

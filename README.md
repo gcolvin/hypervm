@@ -194,16 +194,35 @@ executable; vmexec does not care what it is.
 
 - `hyper-python` — the MVP language.  Twenty lines: exec `python3` on
   the file.  All limits live in vmexec, not here.
-- `hyper-rust` — **native Rust.**  Compiles the source with `rustc`,
-  once per source, caches the binary by the source's hash, and runs it
-  at full speed.  The compile is inside the request's budget, so a node
-  that compiles Rust needs limits that let `rustc` run (the smoke test
-  uses `-t 120 -c 120 -m 4096 -p 64`); a cached program needs only its
-  own.  Compile errors reach the client as exit 1 and `rustc`'s
-  diagnostics on stderr.  Single files and std only: no crates, build
-  scripts or proc macros, and the last two are why a node that
-  compiles strangers' Rust runs it under `-j`.  Needs `rustc` on the
-  PATH (and in the jail's `/usr`).
+- `hyper-rust` — **native Rust, walled.**  Compiles the source with
+  `rustc`, once per source, caches the binary by the source's hash,
+  and runs it at full speed.  The wall is the type checker's: the
+  program is compiled with no `std`, with `unsafe` forbidden in every
+  form (`unsafe` blocks and functions, calls into `extern` blocks,
+  inline and global assembly, `#[no_mangle]`, and no `allow` can undo
+  it), against a sysroot that holds only `core`, `alloc` and the
+  runtime in [`rust/hypervm.rs`](rust/hypervm.rs).  So the program
+  can compute and allocate, and can touch the world only through what
+  that runtime exports: stdin, stdout, stderr, its arguments, its
+  environment, exit.  A program is an ordinary `fn main()`:
+
+  ```rust
+  extern crate alloc;                               // Vec, String, Box
+  use hypervm::{println, read_to_string, env};
+  fn main() {
+      let input = read_to_string();
+      println!("{} bytes, I am {}", input.len(), env("HYPERVM_SELF").unwrap_or(""));
+  }
+  ```
+
+  `panic!` is exit 101 with the message.  The compile is inside the
+  request's budget, so a node that compiles Rust needs limits that let
+  `rustc` run (the smoke test uses `-t 120 -c 120 -m 4096 -p 64`); a
+  cached program needs only its own.  Compile errors reach the client
+  as exit 1 and `rustc`'s diagnostics, with the right line numbers.
+  Single files; no crates.  The kernel's sandbox stays as the backstop
+  for `rustc`'s own bugs, since it runs on the stranger's source.
+  Needs `rustc` on the PATH (and in the jail's `/usr`).
 - `hyper-wasm` — **metered.**  Runs a `.wasm` binary or `.wat` text
   with a WASI `_start` under [wasmtime](https://wasmtime.dev), with the
   run's budget turned into what the runtime enforces exactly: `cpu`
@@ -236,7 +255,7 @@ keep tenants apart from each other is one node per tenant.
 
 | Command           | Needs                         | What it checks |
 |-------------------|-------------------------------|----------------|
-| `make test`       | python3; rustc for 4 cases, wasmtime for 4 | 56 deterministic cases: both reply modes, stdin, exit and stderr reporting, storing by hash, identities, names and mailboxes (a program that runs, names and messages children; two receivers on one name), budgets that divide, every limit, the connection cap, request validation; with rustc a program compiled, cached and rerun without compiling, and a compile error returned; with wasmtime a metered program, fuel running out, memory growth refused. |
+| `make test`       | python3; rustc for 11 cases, wasmtime for 4 | 63 deterministic cases: both reply modes, stdin, exit and stderr reporting, storing by hash, identities, names and mailboxes (a program that runs, names and messages children; two receivers on one name), budgets that divide, every limit, the connection cap, request validation; with rustc a program compiled, cached and rerun without compiling, a compile error on the right line, the wall holding against six ways out, and a panic; with wasmtime a metered program, fuel running out, memory growth refused. |
 | `make test-agent` | a model (`OPENAI_BASE_URL` or `ANTHROPIC_API_KEY`) | A real model writes programs for four tasks with known answers; the node runs them; the test checks the answers.  A fifth task must either be stopped by the node or come out right.  Reports whether the retry loop fired. |
 | `make test-jail`  | Linux, nsjail                 | A jailed program cannot read host files, open a socket, see other processes, or write outside `/tmp`, and is still killed at the limits. |
 
