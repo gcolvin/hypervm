@@ -291,5 +291,41 @@ else
    echo "info rust POC: skipped (no rustc)"
 fi
 
+# ---- WebAssembly, metered ---------------------------------------------------
+
+# hyper-wasm turns the budget's cpu seconds into wasmtime fuel, which is
+# deterministic: the same program on the same input uses the same fuel
+# on any machine.  Needs wasmtime on the PATH; skips otherwise.
+if command -v wasmtime >/dev/null 2>&1; then
+   request POST hello.wat wasm "$(cat "$HERE/test/hello.wat")
+" >"$TMP/wasm.http"
+   out=$(send "$TMP/wasm.http" | sed '1,/^\r$/d')
+   check "wasm: a WASI program runs" "hello from wasm" "$(printf '%s' "$out" | field stdout)"
+   check "wasm: exit 0" "0" "$(printf '%s' "$out" | field exit)"
+   python3 - "$SOCK" "$HERE/client" "$HERE/test/burn.wat" <<'PY' >"$TMP/wasm.out" 2>&1
+import sys
+sock, client, burn = sys.argv[1:4]
+sys.path.insert(0, client)
+from hypervm import HyperVM
+vm = HyperVM(sock, vm="wasm")
+fails = 0
+r = vm.run(open(burn).read(), name="burn.wat", budget={"cpu": 1})
+ok = r.exit == 134 and "fuel" in r.stderr and not r.timed_out and not r.cpu_limit
+fails += not ok
+print(("ok   " if ok else "FAIL ") + "wasm: fuel runs out before the CPU limit (exit %d, timed_out %s, cpu_limit %s)" % (r.exit, r.timed_out, r.cpu_limit))
+grow = '(module (func (export "_start") (memory.grow (i32.const 2000)) drop) (memory 1))'
+r = vm.run(grow, name="grow.wat", budget={"mem": 64})
+ok = r.exit != 0 and "grow" in r.stderr
+fails += not ok
+print(("ok   " if ok else "FAIL ") + "wasm: growing memory past the budget traps (exit %d)" % r.exit)
+sys.exit(fails)
+PY
+   nfails=$?
+   cat "$TMP/wasm.out"
+   fails=$((fails + nfails))
+else
+   echo "info wasm VM: skipped (no wasmtime)"
+fi
+
 if [ $fails -eq 0 ]; then echo "[ Success ]"; else echo "[ $fails failures ]"; echo "--- server log:"; tail -40 "$LOG"; fi
 exit $fails

@@ -24,7 +24,7 @@ else
   GRAMINE_LOG_LEVEL = error
 endif
 
-PROGRAMS = hypervm vmexec vmclient hyper-python hyper-rust
+PROGRAMS = hypervm vmexec vmclient hyper-python hyper-rust hyper-wasm
 BINS     = $(addprefix $(BUILD)/,$(PROGRAMS))
 
 .PHONY: all test test-agent test-jail clean distclean $(PROGRAMS)
@@ -47,6 +47,7 @@ $(BUILD)/vmexec:       $(BUILD)/vmexec.o       $(BUILD)/vmutils.o
 $(BUILD)/vmclient:     $(BUILD)/vmclient.o     $(BUILD)/vmutils.o
 $(BUILD)/hyper-python: $(BUILD)/hyper-python.o $(BUILD)/vmutils.o
 $(BUILD)/hyper-rust:   $(BUILD)/hyper-rust.o   $(BUILD)/vmutils.o
+$(BUILD)/hyper-wasm:   $(BUILD)/hyper-wasm.o   $(BUILD)/vmutils.o
 
 $(BINS):
 	$(CC) $(CFLAGS) $^ -o $@ $(LDFLAGS)

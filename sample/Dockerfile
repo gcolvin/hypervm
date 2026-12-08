@@ -1,4 +1,4 @@
-# A hypervm node: the server, the Python VM, and nsjail, listening on TCP
+# A hypervm node: the server, the Python and WebAssembly VMs, and nsjail, listening on TCP
 # 6666 and running every program inside a jail (no network, read-only
 # system, scratch /tmp, uid nobody).
 #
@@ -23,7 +23,7 @@
 FROM debian:bookworm-slim AS build
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev make && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-COPY Makefile vmutils.c vmutils.h hypervm.c hypervm.h vmexec.c vmclient.c hyper-python.c hyper-rust.c ./
+COPY Makefile vmutils.c vmutils.h hypervm.c hypervm.h vmexec.c vmclient.c hyper-python.c hyper-rust.c hyper-wasm.c ./
 COPY client/hypervm.py client/
 RUN make
 
@@ -36,6 +36,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN git clone --depth 1 --branch 3.6 https://github.com/google/nsjail.git /nsjail \
     && make -C /nsjail -j"$(nproc)"
 
+# ---- wasmtime, for the metered WebAssembly VM ------------------------------
+FROM debian:bookworm-slim AS wasmtime
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates xz-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && curl -sSL https://github.com/bytecodealliance/wasmtime/releases/download/v27.0.0/wasmtime-v27.0.0-x86_64-linux.tar.xz \
+       | tar xJ -C /tmp && mv /tmp/wasmtime-v27.0.0-x86_64-linux/wasmtime /usr/local/bin/
+
 # ---- the node ---------------------------------------------------------------
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -43,7 +50,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /hypervm/vms /hypervm/code /hypervm/jail && chown nobody:nogroup /hypervm/code
 COPY --from=build  /src/build/hypervm /src/build/vmexec /hypervm/
-COPY --from=build  /src/build/hyper-python /hypervm/vms/
+COPY --from=build  /src/build/hyper-python /src/build/hyper-wasm /hypervm/vms/
+COPY --from=wasmtime /usr/local/bin/wasmtime /usr/local/bin/wasmtime
 COPY --from=build  /src/build/lib/hypervm.py /hypervm/vms/lib/
 COPY --from=nsjail /nsjail/nsjail /usr/local/bin/nsjail
 COPY jail/nsjail.cfg /hypervm/jail/nsjail.cfg

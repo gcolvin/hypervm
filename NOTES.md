@@ -165,7 +165,22 @@ the ecosystem.
 WASM is the other candidate: built for portable compute, a much larger
 surface to restrict, and no metering without instrumentation.
 
-Undecided.  Decide when the direction is live.
+December 2026: the instrumentation exists in the runtimes already.
+wasmtime's *fuel* (Wasmer calls it metering) charges a counter per
+basic block as the program runs and traps when it is gone:
+deterministic, the same count for the same program and input on any
+machine, which is gas without the price list.  `hyper-wasm` turns the
+budget's CPU seconds into fuel and its memory into the most the
+program's linear memory may grow to; both are enforced exactly and
+need nothing from the kernel.  What it does not yet do: report the
+fuel used (the C API can, the command line cannot), which is what a
+receipt that a third party can check by replay would carry; and give
+a wasm program names, since WASI has no sockets, which would be host
+functions in this VM.  CPython builds for WASI, so a metered Python
+is possible too, slowly.
+
+Still undecided between this and the EVM subset, but less so: the
+metering question is answered.
 
 ## The node manager: hypervm-manager
 

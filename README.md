@@ -21,9 +21,9 @@ and message other runs, and receive messages on a name of its own,
 within a budget it inherits from whatever started it.  The calculus
 behind that is in [DESIGN.md](DESIGN.md).
 
-About 1600 lines of C99.  No dependencies beyond POSIX; python3 for the
-Python VM.  A 400-line Python client and runtime library.  Builds on
-Linux and macOS.
+About 1700 lines of C99.  No dependencies beyond POSIX; python3 for the
+Python VM, wasmtime for the WebAssembly VM.  A 400-line Python client
+and runtime library.  Builds on Linux and macOS.
 
 ## Quick start
 
@@ -199,17 +199,33 @@ executable; vmexec does not care what it is.
   often exceeds; the smoke test reports this and does not fail.  Compile
   errors are not reported well.  Kept as a sketch of a compile-then-run
   VM.  See the comment at the top of the file.
+- `hyper-wasm` — **metered.**  Runs a `.wasm` binary or `.wat` text
+  with a WASI `_start` under [wasmtime](https://wasmtime.dev), with the
+  run's budget turned into what the runtime enforces exactly: `cpu`
+  seconds become *fuel*, 10^9 units a second by convention, a count of
+  instructions the runtime charges as the program runs, deterministic,
+  the same on any machine; `mem` is the most the program's memory may
+  grow to.  Running out of either is a trap: exit 134 and the reason on
+  stderr.  The program gets stdin, stdout, `--hyper` in its argv, the
+  `HYPERVM_*` variables and the store at `/names`.  It cannot reach the
+  node's socket (WASI has no Unix sockets), so a wasm program is a leaf
+  of a tree of runs until this VM offers `send` and `run` as host
+  functions; and this version does not report the fuel used, which
+  needs wasmtime's C API rather than its command line.  Needs
+  `wasmtime` on the PATH (and in the jail's `/usr`).
 
 Python is where AI components live today.  Rust fits high-stakes,
-high-performance work once the compile step is sandboxed.  A restricted,
-sandboxed language for portable code is the direction if the larger
-project (NOTES.md) returns.
+high-performance work once the compile step is sandboxed.  WebAssembly
+is where a budget stops being a kernel matter: fuel is gas without the
+price list, and a receipt that names fuel names a cost a third party
+can check by replay.  NOTES.md "On the portable language" has the
+larger question.
 
 ## Tests
 
 | Command           | Needs                         | What it checks |
 |-------------------|-------------------------------|----------------|
-| `make test`       | python3                       | 48 deterministic cases: both reply modes, stdin, exit and stderr reporting, storing by hash, identities, names and mailboxes (a program that runs, names and messages children; two receivers on one name), budgets that divide, every limit, the connection cap, request validation. |
+| `make test`       | python3; wasmtime for 4 cases | 52 deterministic cases: both reply modes, stdin, exit and stderr reporting, storing by hash, identities, names and mailboxes (a program that runs, names and messages children; two receivers on one name), budgets that divide, every limit, the connection cap, request validation, and with wasmtime a metered program, fuel running out, memory growth refused. |
 | `make test-agent` | a model (`OPENAI_BASE_URL` or `ANTHROPIC_API_KEY`) | A real model writes programs for four tasks with known answers; the node runs them; the test checks the answers.  A fifth task must either be stopped by the node or come out right.  Reports whether the retry loop fired. |
 | `make test-jail`  | Linux, nsjail                 | A jailed program cannot read host files, open a socket, see other processes, or write outside `/tmp`, and is still killed at the limits. |
 
