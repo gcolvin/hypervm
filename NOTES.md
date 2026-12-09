@@ -138,8 +138,10 @@ anyone, or isolate programs from each other beyond a uid.  README
 
 It was the cheapest thing that worked with tools already on hand
 (`curl`, Python's `http.client`, a C `sscanf`).  It was understood to be
-a placeholder for TODA-file packets.  If you replace it, `vmexec.c`'s
-`parse_request` is the only place that knows about it.
+a placeholder for TODA-file packets.  Since 8 December 2026 the request
+line is optional and a reply is a message (PROTOCOL.md "The message
+form", DESIGN.md section 12): HTTP is one carrier of the message, and
+`vmexec.c`'s `parse_request` is still the only place that knows it.
 
 ## Where things are
 
@@ -236,7 +238,7 @@ later, by me or by whoever the company sends.  Read in this order:
 README (what it is and how to run it), PROTOCOL.md (the contract),
 DESIGN.md (why it is shaped this way), this file (the history).
 
-What exists and is verified, all by `make test`, 63 cases, on Linux as
+What exists and is verified, all by `make test`, 73 cases, on Linux as
 root with programs as `nobody`, on Linux as one unprivileged user, and
 on macOS:
 
@@ -282,14 +284,20 @@ What comes next, in order, when the work resumes:
    unsafe is allowed.
 5. **A metered Python:** `python.wasm` under `hyper-wasm`, precompiled
    into the cache.  Twenty lines and a download.
-6. **The manager**, if it is ever uncapped: take the new client, pass a
+6. **The directory carrier** (DESIGN.md section 12): the node's own
+   inbox, a mailbox that `hypervm` watches, with the reply delivered to
+   `from`'s mailbox instead of a connection.  The proof that the
+   protocol is the message and HTTP only carries it.  Then node names
+   as keys, which is a design question before it is code.
+7. **The manager**, if it is ever uncapped: take the new client, pass a
    `budget`, put fuel in the receipt.
 
 What was decided and should not be relitigated without reading
 DESIGN.md first: names are quotes or addresses, never both; a run's
 lifetime is its budget; `POST` keeps nothing; a mailbox is a directory;
 the envelope passes through untouched; the node is below both the rho
-and the actor readings.
+and the actor readings; the protocol is the message, and HTTP is a
+carrier of it (section 12).
 
 ## Next: the calculus
 

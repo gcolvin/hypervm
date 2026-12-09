@@ -1,5 +1,5 @@
 //
-// vmexec: run the code carried in one HTTP-style request with the named VM.
+// vmexec: run the code carried in one message with the named VM.
 //
 // hypervm spawns one vmexec per connection with the socket as its stdin/stdout.
 //
@@ -46,6 +46,18 @@
 // or binds an identity to it.  GET runs stored code.  SEND delivers a
 // message to a live run's mailbox, or runs what an identity is bound to.
 //
+// The request line is the HTTP form.  Without it the request is a
+// message, and its headers say what it is:
+//
+//    to: <name>          a run, an identity or a hash; absent, the node
+//    store: - | <identity>   keep the body as code (PUT)
+//    name: <file name>   what the node calls the code it runs (POST)
+//    reply: wait         to an identity: run it and wait (GET), not SEND
+//
+// In both forms the reply is a message: "status: <code> <reason>" first,
+// "to: <from>" when the request said who sent it; the HTTP form puts the
+// HTTP status line in front of that.
+//
 // Default reply (JSON mode): the VM runs with stdout and stderr captured,
 // then
 //
@@ -59,7 +71,9 @@
 //     "budget": {"wall": <s>, "cpu": <s>, "mem": <MiB>, "procs": <n>}}
 //
 // Streaming reply (accept: text/plain): "HTTP/1.1 202 Accepted" and then
-// the socket is the VM's stdin/stdout until it exits, as in the original.
+// the socket is the VM's stdin/stdout until it exits, as in the original
+// (the message form answers "status: 202 Accepted", a blank line, then
+// the stream).
 //
 // The VM is exec'd as:   hyper-<vm> <code-file> --hyper <json>
 // under setrlimit limits, as an unprivileged user when possible, and is
@@ -111,6 +125,7 @@ static const char USAGE[] =
 struct budget { long wall, cpu, mem, procs; };   // seconds, seconds, MiB, count; -1: unset
 
 static struct {
+   bool http;                // the request began with an HTTP request line
    char method[16];
    char path[MAX_LINE];      // <name> as sent
    char vm[MAX_LINE];        // VM name from content-type
@@ -140,12 +155,34 @@ static void drain(int fd, int timeout_ms, long max_bytes);
 static long end_run(void);
 static char TempCode[PATH_MAX];   // a POST's code file, until it is removed
 
-// respond with an HTTP status line, log a reason, and exit.  Unread input
-// is drained first so the kernel doesn't reset the connection and lose the
-// status line (see drain).
+// The start of a reply.  In the HTTP form the status line comes first; in
+// both forms the reply is a message, with status: and, when the request
+// said who sent it, to:.  Returns the bytes written to buf.
+static int reply_head(char* buf, size_t cap, const char* status)
+{
+   int n = 0;
+   if (Req.http) n += snprintf(buf + n, cap - n, "HTTP/1.1 %s\r\n", status);
+   n += snprintf(buf + n, cap - n, "status: %s\r\n", status);
+   if (Req.from[0]) n += snprintf(buf + n, cap - n, "to: %s\r\n", Req.from);
+   return n;
+}
+
+// a whole reply with no body, or with a location
+static void reply(const char* status, const char* location)
+{
+   char buf[320];
+   int n = reply_head(buf, sizeof buf, status);
+   if (location) n += snprintf(buf + n, sizeof buf - n, "location: %s\r\n", location);
+   n += snprintf(buf + n, sizeof buf - n, "\r\n");
+   write_all(STDOUT_FILENO, buf, (size_t)n);
+}
+
+// respond with a status, log a reason, and exit.  Unread input is drained
+// first so the kernel doesn't reset the connection and lose the status
+// (see drain).
 static void fail(const char* status, const char* reason)
 {
-   HTTP(status);
+   reply(status, NULL);
    drain(STDIN_FILENO, 500, 1L << 20);
    end_run();
    if (TempCode[0]) unlink(TempCode);
@@ -195,7 +232,7 @@ static bool valid_code_path(const char* p)
 static void on_recv_timeout(int sig)
 {
    (void)sig;
-   HTTP("408 Request Timeout");
+   reply("408 Request Timeout", NULL);
    _exit(EXIT_FAILURE);
 }
 
@@ -231,19 +268,9 @@ static void parse_budget(char* val)
    }
 }
 
-// read request line and headers from stdin; the body is left unread
-static void parse_request(void)
+// the method and name, checked against each other
+static void check_target(void)
 {
-   char line[MAX_LINE];
-
-   // request line
-   if (read_line(STDIN_FILENO, MAX_LINE, line) < 0)
-      fail("400 Bad Request", "no request line");
-   if (sscanf(line, "%15s %65535s HTTP/1.1", Req.method, Req.path) != 2)
-      fail("400 Bad Request", line);
-   if (strcmp(Req.method, "POST") && strcmp(Req.method, "PUT") &&
-       strcmp(Req.method, "GET")  && strcmp(Req.method, "SEND"))
-      fail("400 Bad Request", Req.method);
    if (strcmp(Req.method, "POST") == 0) {
       if (!valid_code_path(Req.path))
          fail("400 Bad Request", Req.path);
@@ -253,9 +280,38 @@ static void parse_request(void)
    } else if (strcmp(Req.method, "GET") == 0) {
       if (!is_hex(Req.path, HASH_LEN) && !is_hex(Req.path, NAME_LEN))
          fail("400 Bad Request", "GET names a hash or an identity");
-   } else {
+   } else if (strcmp(Req.method, "SEND") == 0) {
       if (!is_hex(Req.path, NAME_LEN))
          fail("400 Bad Request", "SEND names a run or an identity");
+   } else {
+      fail("400 Bad Request", Req.method);
+   }
+}
+
+// read the request line, if any, and the headers from stdin; the body is
+// left unread
+static void parse_request(void)
+{
+   char line[MAX_LINE];
+   char to[MAX_LINE] = "", store[MAX_LINE] = "", name[MAX_LINE] = "code";
+   bool wait = false;
+
+   // the request line, if there is one: the HTTP form.  A first line
+   // that is a header is the message form, and the headers say what
+   // the message is.
+   Req.http = true;        // until the first line says otherwise
+   int n = read_line(STDIN_FILENO, MAX_LINE, line);
+   if (n < 0)
+      fail("400 Bad Request", "empty request");
+   char version[16];
+   if (sscanf(line, "%15s %65535s %15s", Req.method, Req.path, version) == 3 &&
+       strncmp(version, "HTTP/", 5) == 0 && !strchr(Req.method, ':')) {
+      check_target();
+      n = -2;              // the line is consumed
+   } else if (n > 0 && strchr(line, ':')) {
+      Req.http = false;    // the line is the first header
+   } else {
+      fail("400 Bad Request", line);
    }
 
    // headers, until a blank line; later duplicates win
@@ -265,12 +321,14 @@ static void parse_request(void)
    Req.stream = false;
    Req.budget.wall = Req.budget.cpu = Req.budget.mem = Req.budget.procs = -1;
    for (int i = 0; i < MAX_HEADERS; ++i) {
-      int n = read_line(STDIN_FILENO, MAX_LINE, line);
+      if (n == -2)
+         n = read_line(STDIN_FILENO, MAX_LINE, line);
       if (n < 0)
          fail("400 Bad Request", "EOF in headers");
       if (n == 0)
          break;
       raw_header(line, (size_t)n);
+      n = -2;
       char* colon = strchr(line, ':');
       if (!colon)
          fail("400 Bad Request", line);
@@ -308,9 +366,34 @@ static void parse_request(void)
          strcpy(Req.self, val);
       } else if (strcasecmp(key, "budget") == 0) {
          parse_budget(val);
+      } else if (strcasecmp(key, "to") == 0) {
+         strcpy(to, val);
+      } else if (strcasecmp(key, "store") == 0) {
+         strcpy(store, val);
+      } else if (strcasecmp(key, "name") == 0) {
+         strcpy(name, val);
+      } else if (strcasecmp(key, "reply") == 0) {
+         wait = strcasecmp(val, "wait") == 0;
       }
       // other headers are ignored
    }
+
+   // the message form: what the message is follows from whom it is to
+   if (!Req.http) {
+      if (store[0]) {
+         strcpy(Req.method, "PUT");  strcpy(Req.path, store);
+      } else if (!to[0]) {
+         strcpy(Req.method, "POST"); strcpy(Req.path, name);
+      } else if (is_hex(to, HASH_LEN) || wait) {
+         strcpy(Req.method, "GET");  strcpy(Req.path, to);
+         Req.stdin_length = Req.length;   // the node holds the code: the body is the program's stdin
+         Req.length = 0;
+      } else {
+         strcpy(Req.method, "SEND"); strcpy(Req.path, to);
+      }
+      check_target();
+   }
+
    // a message to a mailbox has no VM; everything else needs one
    if (!Req.vm[0] && strcmp(Req.method, "SEND") != 0)
       fail("400 Bad Request", "no content-type");
@@ -712,9 +795,10 @@ static void reply_json(struct result r, int out_fd, int err_fd, long children)
                            (tout || terr) ? "true" : "false", Run.self, children,
                            Run.budget.wall, Run.budget.cpu, Run.budget.mem, Run.budget.procs);
 
-   char head[128];
-   int hl = snprintf(head, sizeof head,
-                     "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: %zu\r\nconnection: close\r\n\r\n", len);
+   char head[320];
+   int hl = reply_head(head, sizeof head, "200 OK");
+   hl += snprintf(head + hl, sizeof head - hl,
+                  "content-type: application/json\r\ncontent-length: %zu\r\nconnection: close\r\n\r\n", len);
    write_all(STDOUT_FILENO, head, (size_t)hl);
    write_all(STDOUT_FILENO, body, len);
    free(out); free(err); free(body);
@@ -794,9 +878,7 @@ static void do_put(void)
          fail("500 Internal Server Error", link);
       }
    }
-   char reply[160];
-   int n = snprintf(reply, sizeof reply, "HTTP/1.1 202 Accepted\r\nlocation: %s\r\n\r\n", hash);
-   write_all(STDOUT_FILENO, reply, (size_t)n);
+   reply("202 Accepted", hash);
 }
 
 // SEND <run>: write the message, the headers as received and the body,
@@ -827,9 +909,7 @@ static void do_send_mailbox(const char* mailbox)
                         (unsigned long long)tv.tv_sec * 1000000ULL + (unsigned long long)tv.tv_usec, hash) >= sizeof name)
       ERR("message path");
    if (rename(tmp, name) == -1) { unlink(tmp); fail("500 Internal Server Error", name); }
-   char reply[160];
-   int n = snprintf(reply, sizeof reply, "HTTP/1.1 202 Accepted\r\nlocation: %s\r\n\r\n", hash);
-   write_all(STDOUT_FILENO, reply, (size_t)n);
+   reply("202 Accepted", hash);
 }
 
 // ---- main ------------------------------------------------------------------
@@ -887,7 +967,8 @@ int main(int argc, char** argv)
       }
    }
    if (argc - optind < 1 || argc - optind > 2) {
-      HTTP("500 Internal Server Error");
+      Req.http = true;
+      reply("500 Internal Server Error", NULL);
       fputs(USAGE, stderr);
       exit(EXIT_FAILURE);
    }
@@ -937,6 +1018,15 @@ int main(int argc, char** argv)
       do_put();
       drain(STDIN_FILENO, 500, 1L << 20);
       return EXIT_SUCCESS;
+   }
+
+   // GET in the HTTP form: the node holds the code, so body bytes, if the
+   // client sent any, are skipped; the stdin follows them
+   if (strcmp(Req.method, "GET") == 0 && Req.http && Req.length > 0) {
+      int null = open("/dev/null", O_WRONLY);
+      if (null == -1 || append_file(STDIN_FILENO, null, Req.length) < 0)
+         fail("400 Bad Request", "reading body");
+      close(null);
    }
 
    // SEND to a live run's mailbox delivers a message and starts no run;
@@ -1084,17 +1174,19 @@ int main(int argc, char** argv)
       if (Req.stdin_length != 0 && append_file(STDIN_FILENO, in_fd, Req.stdin_length) < 0)
          fail("400 Bad Request", "reading message");
       alarm(0);
-      char reply[160];
-      int n = snprintf(reply, sizeof reply, "HTTP/1.1 202 Accepted\r\nlocation: %s\r\n\r\n", Run.self);
-      write_all(STDOUT_FILENO, reply, (size_t)n);
+      reply("202 Accepted", Run.self);
       drain(STDIN_FILENO, 500, 1L << 20);
       close(STDOUT_FILENO);
       if (lseek(in_fd, 0, SEEK_SET) == -1) ERR("lseek");
       r = run_vm(exe, vmargv, in_fd, STDERR_FILENO, STDERR_FILENO);
    } else if (Req.stream) {
-      // original behaviour: the socket is the VM's stdio
+      // original behaviour: the socket is the VM's stdio.  The HTTP form
+      // answers the bare status line, as the original did and its clients
+      // expect; the message form answers a message with the stream as its
+      // body
       alarm(0);
-      HTTP("202 Accepted");
+      if (Req.http) HTTP("202 Accepted");
+      else reply("202 Accepted", NULL);
       r = run_vm(exe, vmargv, STDIN_FILENO, STDOUT_FILENO, STDERR_FILENO);
    } else {
       // JSON mode: stdin from the request, stdout/stderr captured

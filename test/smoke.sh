@@ -140,7 +140,7 @@ request PUT - python 'print("stored")
 ' >"$TMP/put.http"
 HASH=$(printf 'print("stored")\n' | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')
 check "put: 202"            "HTTP/1.1 202 Accepted" "$(send "$TMP/put.http" | head -1 | tr -d '\r')"
-check "put: location is the hash" "location: $HASH" "$(send "$TMP/put.http" | sed -n 2p | tr -d '\r')"
+check "put: location is the hash" "location: $HASH" "$(send "$TMP/put.http" | grep '^location:' | tr -d '\r')"
 check "put: file named by hash" "$HASH" "$(ls "$CODE")"
 request GET "$HASH" python "" >"$TMP/get.http"
 check "get: runs stored code" "stored" "$(send "$TMP/get.http" | sed '1,/^\r$/d' | field stdout)"
@@ -149,6 +149,47 @@ check "get: unknown hash is 404" "HTTP/1.1 404 Not Found" "$(send "$TMP/get0.htt
 request PUT keep.py python 'print("stored")
 ' >"$TMP/putname.http"
 check "put: a chosen name is refused" "HTTP/1.1 400 Bad Request" "$(send "$TMP/putname.http" | head -1 | tr -d '\r')"
+request GET "$HASH" python 'ignored code' 'fed' >"$TMP/getbody.http"
+check "get: body bytes are skipped, stdin follows" "stored" "$(send "$TMP/getbody.http" | sed '1,/^\r$/d' | field stdout)"
+
+# ---- the message form: no request line -------------------------------------
+
+# The headers say what the message is, and the reply is a message too.
+# PROTOCOL.md "The message form".
+message() {  # message HEADERS BODY
+   len=$(printf '%s' "$2" | wc -c | tr -d ' ')
+   printf '%s\r\ncontent-length: %s\r\n\r\n%s' "$1" "$len" "$2"
+}
+header() { sed '/^\r$/q' | tr -d '\r' | sed -n "s/^$1: //p"; }   # a reply header's value
+message 'content-type: application/hyper-python
+name: hi.py' 'print("message form", __file__.endswith("-hi.py"))' >"$TMP/m1.msg"
+out=$(send "$TMP/m1.msg")
+check "message: a run with no request line, named"  "message form True" "$(printf '%s' "$out" | sed '1,/^\r$/d' | field stdout)"
+check "message: the reply is a message, status first" "status: 200 OK" "$(printf '%s' "$out" | head -1 | tr -d '\r')"
+message 'store: -
+content-type: application/hyper-python' 'import sys; print("kept", sys.stdin.read().strip())
+' >"$TMP/m2.msg"
+KHASH=$(printf 'import sys; print("kept", sys.stdin.read().strip())\n' | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')
+status_location() { tr -d '\r' | awk '/^status:/{s=$2" "$3} /^location:/{l=$2} END{print s" "l}'; }
+check "message: store is PUT"            "202 Accepted $KHASH" "$(send "$TMP/m2.msg" | status_location)"
+message "to: $KHASH
+content-type: application/hyper-python" 'the body' >"$TMP/m3.msg"
+check "message: to a hash runs it, the body as stdin" "kept the body" "$(send "$TMP/m3.msg" | sed '1,/^\r$/d' | field stdout)"
+IDENT=0123456789abcdef0123456789abcdef
+message "store: $IDENT
+content-type: application/hyper-python" 'import sys; print("actor got", sys.stdin.read().strip())
+' >"$TMP/m4.msg"
+check "message: store under an identity" "202 Accepted" "$(send "$TMP/m4.msg" | header status)"
+message "to: $IDENT
+reply: wait
+content-type: application/hyper-python" 'ping' >"$TMP/m5.msg"
+check "message: to an identity, reply: wait, is GET" "actor got ping" "$(send "$TMP/m5.msg" | sed '1,/^\r$/d' | field stdout)"
+message "to: $IDENT
+content-type: application/hyper-python" 'ping' >"$TMP/m6.msg"
+check "message: to an identity is an actor send"   "202 Accepted 32" "$(send "$TMP/m6.msg" | status_location | awk '{print $1" "$2" "length($3)}')"
+message 'to: nowhere' 'x' >"$TMP/m7.msg"
+check "message: a bad name is 400, as a message" "status: 400 Bad Request" "$(send "$TMP/m7.msg" | head -1 | tr -d '\r')"
+check "message: the HTTP form's reply carries status too" "status: 200 OK" "$(send "$TMP/get.http" | sed -n 2p | tr -d '\r')"
 
 # an identity: a name bound to a hash, rebindable, one run at a time
 python3 - "$SOCK" "$HERE/client" "$CODE" "$TMP" <<'PY' >"$TMP/names.out" 2>&1
@@ -269,7 +310,9 @@ held = []
 for i in range(8):
     s = socket.socket(socket.AF_UNIX); s.connect(sock); s.sendall(req); held.append(s)
 time.sleep(0.5)
-s = socket.socket(socket.AF_UNIX); s.connect(sock); s.sendall(req)
+s = socket.socket(socket.AF_UNIX); s.connect(sock)
+try: s.sendall(req)
+except BrokenPipeError: pass      # the node may answer and close before the request is in
 print(s.makefile("rb").readline().decode().strip())
 PY
 check "connection cap (503)"          "HTTP/1.1 503 Service Unavailable" "$(cat "$TMP/cap.out")"

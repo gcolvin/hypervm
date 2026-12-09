@@ -99,8 +99,10 @@ hypervm are outside it and stay there:
   without ever dropping it.  To, From, cost and provenance belong in
   it.  The one rule is that the node passes it through untouched; the
   mailbox of section 5 keeps that rule.
-- **The wire framing**: HTTP syntax.  The calculus's message is just a
-  process; the framing says where it starts and ends.
+- **The wire framing**: header lines, a blank line, a body.  The
+  calculus's message is just a process; the framing says where it
+  starts and ends, and the HTTP request line in front of it is one
+  carrier's prefix (section 12).
 
 ## 4. Names that are quotes
 
@@ -516,6 +518,90 @@ What the code taught, in the order it came up:
    node, and connecting to a Unix socket needs write permission on it.
 8. **Identity locks live in `.locks/`**, run records in `.runs/`, both
    `0700` and the node's.
+
+## 12. Transport
+
+*The message form is built.  PROTOCOL.md "The message form".  The
+directory carrier and node names are not.*
+
+The calculus has no transport.  A message is a process sent on a name;
+how the bytes move is not part of the term.  The node was wired to the
+shape of HTTP, a request line, a status line, a connection per request,
+because the tools were at hand (NOTES.md "Why the HTTP framing").  How
+deep that wiring goes:
+
+- `vmexec` reads a request on stdin and writes a reply on stdout.  It
+  never opens a socket; `hypervm` hands it one, Unix or TCP, and
+  `vmexec < message > reply` is the whole protocol.  The transport was
+  already outside.
+- Of the bytes, HTTP owns two lines: the request line and the status
+  line.  Header lines, a blank line and a body are RFC 822, and are
+  what a mailbox stores.
+- What was wired in is the connection as the unit, a request and its
+  reply on one connection.  That fits `run` and nothing else.  `SEND`
+  is one-way; receive is a file operation; a Result is a message to
+  `from` that the connection happens to carry back.
+
+So the unit is the message, and the message says what it is.  The
+request line is optional: `to:` names the target, `store:` keeps code,
+`name:` names it, `reply: wait` asks for the Result.  A reply is a
+message too, `status:` first and `to:` the sender; the HTTP form puts
+the status line in front.  Nothing else changes: names, mailboxes,
+identities, budgets and the VMs were already the message form.
+
+Carriers:
+
+1. **A stream**: a Unix socket, TCP, ssh, a pipe.  One message in, the
+   reply out on the same stream.  Built.
+2. **HTTP**: the stream, with the request line in front.  `curl` works.
+   Built.
+3. **A directory**: a message dropped in the node's own mailbox, its
+   reply delivered to `from`'s.  Not built.  It is the proof of the
+   claim, because a file can also go by rsync, by email, or inside a
+   TODA file.
+
+Streaming mode is a channel, not a message, and stays with the stream.
+
+What stays wired: a node's name.  `HYPERVM_NODE` is an address, a
+socket path or host:port.  Rho has no location; an actor's address is
+opaque.  A node should be named by what it is, a key, with the
+resolution of a key to a carrier outside the calculus and outside this
+program.  That resolution, finding the node that holds the credential
+you want, was never designed; the neurodes (NOTES.md) were a start on
+it.  `from` across nodes is the same question: here it is checked
+against this node's live runs; across nodes it is a claim unless it is
+signed.
+
+### 12.1 Where TODA attaches
+
+The original design had TODA files carry the packets (NOTES.md): a file
+whose history is its own proof, with no ledger, and which can go by any
+road because the proof goes with it.  That is the property above, and
+the HTTP framing was standing in for it.  Three places it attaches,
+none of them the node:
+
+1. **The envelope.**  The `hypercycle` envelope (section 3) is where
+   To, From, cost and provenance were to go.  A TODA file is that
+   envelope: the owner's key as From, the recipient as To, the quoted
+   process as payload, the file's history as proof.
+2. **The budget.**  Budgets are the linear part of this design: what
+   is given is gone (section 6), and the Result reports what was
+   spent.  That is the shape of an asset, splittable and not
+   double-spendable.  The chain of grants from the outer request down
+   is a provenance chain; a Result's budget is a receipt.  Payment is
+   the TODA file that buys the budget, and the exchange, payment in
+   and budget granted, is the manager's work.  The node sees budget and
+   never money.
+3. **Credentials.**  Self-names and identities are 32 hex with local
+   meaning.  Bound to keys they become credentials with reach, and
+   TODA's identities are a ready source.
+
+The node's rule is unchanged: pass the envelope through.  Verification,
+pricing and payment are programs on names, the transaction machine as
+a receiver.  The front door of a paid node is a program that receives
+a TODA-wrapped message, has it checked, and runs the payload with the
+budget the payment bought.  The node is below both models (Appendix A),
+and below TODA.
 
 ## Appendix A: the actor reading
 

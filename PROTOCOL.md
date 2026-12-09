@@ -2,8 +2,11 @@
 
 One request per connection.  One reply.  Then close.
 
-The framing uses HTTP/1.1 syntax because every language has tools for
-it.  It is a subset: no keep-alive, no chunked encoding.
+A request is a message: header lines, a blank line, a body.  The
+request line in front of it is the HTTP form, which every language has
+tools for (`curl` works); it is a subset of HTTP/1.1, no keep-alive, no
+chunked encoding.  Without the request line the headers say what the
+message is (see "The message form").  A reply is a message too.
 
 ## Request
 
@@ -36,6 +39,30 @@ arrive within the node's `-r` seconds, or the reply is `408`.
 | `from`           | no        | The sender's self-name.  `400` if it names no live run.  On `POST`, `GET` and a `SEND` to an identity, the new run is a child of the sender (see Budgets).  On a `SEND` to a mailbox, kept in the message for the receiver. |
 | `self`           | no        | The name the new run takes, 32 hex characters minted by the sender.  `409` if it is in use.  Absent: the node mints one. |
 | `budget`         | no        | What the new run may use, any subset of the four.  See Budgets. |
+
+### The message form
+
+A request whose first line is a header has no request line.  Then:
+
+| Header   | Meaning |
+|----------|---------|
+| `to`     | A run, an identity or a hash.  Absent: the node itself, which runs the body (`POST`). |
+| `store`  | `-` or an identity: keep the body as code (`PUT`).  Takes precedence over `to`. |
+| `name`   | What the node calls the code it runs; the program sees it as its file name.  Default `code`. |
+| `reply`  | `wait`, to an identity: run it and wait for the Result (`GET`) instead of the actor send (`SEND`). |
+
+To a hash, or to an identity with `reply: wait`, the body is the
+program's stdin: the node holds the code.  Everything else is as in
+the HTTP form: the same headers, the same rules, the same mailbox.  The
+reply has no status line.
+
+    to: 3f9a…c2
+    from: 7b01…e4
+    content-length: 12
+
+    hello sibling
+
+is `SEND 3f9a…c2`, and lands in that mailbox as it is.
 
 ### Names
 
@@ -125,6 +152,8 @@ The program runs to completion.  Its stdin is the request's stdin bytes.
 Its stdout and stderr are captured.  Then the node replies:
 
     HTTP/1.1 200 OK
+    status: 200 OK
+    to: <from>
     content-type: application/json
     content-length: <n>
     connection: close
@@ -150,11 +179,19 @@ Its stdout and stderr are captured.  Then the node replies:
 the program succeeded.  Read `exit`, `signal`, `timed_out` and
 `cpu_limit` for that.
 
+Every reply is a message: `status:` is its first header, and `to:` names
+the sender when the request had a `from`.  The HTTP form puts the HTTP
+status line in front; the message form does not.  The same goes for the
+`202` replies and the error replies below.
+
 ## Reply: streaming mode (`accept: text/plain`)
 
     HTTP/1.1 202 Accepted
 
 Then the connection is the program's stdin and stdout until it exits.
+(In the HTTP form the status line stands alone, as the original clients
+expect; in the message form the reply is `status: 202 Accepted`, a
+blank line, then the stream.)
 What the client sends after the request is the program's input.  What
 the program prints comes back raw.  stderr goes to the node's log.  The
 exit status is not reported.  This is the original hypervm behaviour.
@@ -162,7 +199,7 @@ Use it for interactive and long-running programs.
 
 ## Error replies
 
-A status line.  Then close.
+A status line, `status:`, a blank line.  Then close.
 
 | Status | When |
 |--------|------|

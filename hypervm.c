@@ -23,9 +23,10 @@ static const char USAGE[] =
    "   the connected socket.  -n caps the number of live connections.\n"
    "\n"
    "The provided executable for spawning VMs is vmexec, which\n"
-   "reads an HTTP header from stdin to determine which VM to\n"
-   "execute and how much code to read, then copies the code to\n"
-   "a file and runs the VM on it.  E.g.\n"
+   "reads a message's headers from stdin (with or without an HTTP\n"
+   "request line) to determine which VM to execute and how much\n"
+   "code to read, then copies the code to a file and runs the VM\n"
+   "on it.  E.g.\n"
    "\n"
    "   hypervm /tmp/hypervm.sock ./vmexec ./vms /tmp/hypervm-code\n"
    "   hypervm -n 16 127.0.0.1:6666 ./vmexec -t 10 ./vms\n"
@@ -79,7 +80,7 @@ void hyper_vm(const char* address, int port, int max_live, const char* executabl
       // over the cap: say so and close; the child count is best-effort,
       // so this is a backstop against runaway load, not a precise quota
       if (Live >= max_live) {
-         static const char busy[] = "HTTP/1.1 503 Service Unavailable\r\nconnection: close\r\n\r\n";
+         static const char busy[] = "HTTP/1.1 503 Service Unavailable\r\nstatus: 503 Service Unavailable\r\nconnection: close\r\n\r\n";
          write_all(connfd, busy, sizeof busy - 1);
          close(connfd);
          WARN("503 over connection cap");

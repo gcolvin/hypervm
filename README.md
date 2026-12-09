@@ -148,6 +148,14 @@ only the socket and the code directory.
 an identity is bound to.  `accept: text/plain` selects streaming mode
 instead of JSON.
 
+The request line is the HTTP form.  Leave it off and the request is a
+message whose headers say what it is: `to: <name>` is a `SEND` (or a
+`GET`, of a hash or with `reply: wait`), `store: -` a `PUT`, and a
+message to the node with code in its body a `POST`, named by `name:`.
+Replies are messages too, `status:` first, `to:` the sender.  The
+protocol is the message; HTTP is one way to carry it (DESIGN.md
+section 12).
+
 `curl` works:
 
     curl --data-binary @prog.py -H 'content-type: application/hyper-python' http://127.0.0.1:6666/prog.py
@@ -255,7 +263,7 @@ keep tenants apart from each other is one node per tenant.
 
 | Command           | Needs                         | What it checks |
 |-------------------|-------------------------------|----------------|
-| `make test`       | python3; rustc for 11 cases, wasmtime for 4 | 63 deterministic cases: both reply modes, stdin, exit and stderr reporting, storing by hash, identities, names and mailboxes (a program that runs, names and messages children; two receivers on one name), budgets that divide, every limit, the connection cap, request validation; with rustc a program compiled, cached and rerun without compiling, a compile error on the right line, the wall holding against six ways out, and a panic; with wasmtime a metered program, fuel running out, memory growth refused. |
+| `make test`       | python3; rustc for 11 cases, wasmtime for 4 | 73 deterministic cases: both reply modes, the message form, stdin, exit and stderr reporting, storing by hash, identities, names and mailboxes (a program that runs, names and messages children; two receivers on one name), budgets that divide, every limit, the connection cap, request validation; with rustc a program compiled, cached and rerun without compiling, a compile error on the right line, the wall holding against six ways out, and a panic; with wasmtime a metered program, fuel running out, memory growth refused. |
 | `make test-agent` | a model (`OPENAI_BASE_URL` or `ANTHROPIC_API_KEY`) | A real model writes programs for four tasks with known answers; the node runs them; the test checks the answers.  A fifth task must either be stopped by the node or come out right.  Reports whether the retry loop fired. |
 | `make test-jail`  | Linux, nsjail                 | A jailed program cannot read host files, open a socket, see other processes, or write outside `/tmp`, and is still killed at the limits. |
 
