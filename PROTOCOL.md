@@ -122,6 +122,8 @@ one, and many senders cannot interfere.
 Any run that holds a mailbox's name may read it.  A reader claims a
 message by renaming it into its own mailbox (`client/hypervm.py`,
 `receive`), which is atomic, so two readers never take one message.
+Headers the node does not know are kept with the message; the library
+uses `re: <name>` to mark an answer to the message or run of that name.
 The mailbox exists before the run's program starts, so a message sent
 to a run the moment it is created is waiting when it first looks.
 

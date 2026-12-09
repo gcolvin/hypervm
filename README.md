@@ -76,7 +76,13 @@ child.result().stdout                           # "hello\n"
 hypervm.run(code, budget={"cpu": 2})            # a child run, out of my budget
 msg = hypervm.receive(timeout=5)                # the next message on my name
 msg = hypervm.receive(other_name)               # or on any name I hold
+name, msg = hypervm.select([a, b], timeout=5)   # the first on any of them: choice
+answer = hypervm.call(name, "request")          # send and wait for the answer: a rendezvous
+hypervm.reply(msg, "answer")                    # answer a message; its sender's call() returns
 ```
+
+That is enough for the π-calculus and, by the usual encodings, CSP;
+DESIGN.md Appendix B has the tables.
 
 Names are capabilities: a run or an identity is 32 random hex
 characters, and a program can use only the names it was given or
@@ -263,7 +269,7 @@ keep tenants apart from each other is one node per tenant.
 
 | Command           | Needs                         | What it checks |
 |-------------------|-------------------------------|----------------|
-| `make test`       | python3; rustc for 11 cases, wasmtime for 4 | 73 deterministic cases: both reply modes, the message form, stdin, exit and stderr reporting, storing by hash, identities, names and mailboxes (a program that runs, names and messages children; two receivers on one name), budgets that divide, every limit, the connection cap, request validation; with rustc a program compiled, cached and rerun without compiling, a compile error on the right line, the wall holding against six ways out, and a panic; with wasmtime a metered program, fuel running out, memory growth refused. |
+| `make test`       | python3; rustc for 11 cases, wasmtime for 4 | 77 deterministic cases: both reply modes, the message form, stdin, exit and stderr reporting, storing by hash, identities, names and mailboxes (a program that runs, names and messages children; two receivers on one name), choice across names, a rendezvous, an actor answering a call, a barrier, budgets that divide, every limit, the connection cap, request validation; with rustc a program compiled, cached and rerun without compiling, a compile error on the right line, the wall holding against six ways out, and a panic; with wasmtime a metered program, fuel running out, memory growth refused. |
 | `make test-agent` | a model (`OPENAI_BASE_URL` or `ANTHROPIC_API_KEY`) | A real model writes programs for four tasks with known answers; the node runs them; the test checks the answers.  A fifth task must either be stopped by the node or come out right.  Reports whether the retry loop fired. |
 | `make test-jail`  | Linux, nsjail                 | A jailed program cannot read host files, open a socket, see other processes, or write outside `/tmp`, and is still killed at the limits. |
 

@@ -31,6 +31,9 @@ As the runtime library, from inside a program the node is running:
     msg = hypervm.receive(timeout=5)           # the next message on my name, or None
     msg.headers, msg.body, msg.name
     msg = hypervm.receive(some_name)           # on any name I hold
+    name, msg = hypervm.select([a, b], timeout=5)   # the first message on any of them: choice
+    reply = hypervm.call(name, "request")      # send, and wait for the reply to me: a rendezvous
+    hypervm.reply(msg, "response")             # answer a message, so the caller's call() returns
 
 Command line:
 
@@ -47,7 +50,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Dict, Iterator, Optional, Tuple, Union
+from typing import Callable, Dict, Iterator, Optional, Sequence, Tuple, Union
 
 Address = Union[str, Tuple[str, int]]
 
@@ -374,33 +377,104 @@ def spawn(code: str, stdin: str = "", budget: Optional[dict] = None,
     return child
 
 
+def _claim(box: str, entry: str, match: Optional[Callable[[Message], bool]] = None) -> Optional[Message]:
+    """Take one message from a mailbox, by renaming it into mine: the
+    claim is atomic, so two readers never take one message.  With match,
+    the message is read first and taken only if match says so.  None if
+    it was gone, or did not match."""
+    src = os.path.join(box, entry)
+    if match is not None:
+        try:
+            with open(src, "rb") as f:
+                peek = Message.parse(entry, f.read())
+        except OSError:
+            return None                 # someone else took it
+        if not match(peek):
+            return None
+    dst = os.path.join(mailbox(), ".claimed-%d-%s" % (os.getpid(), entry))
+    try:
+        os.rename(src, dst)
+    except OSError:
+        return None                     # someone else took it
+    with open(dst, "rb") as f:
+        data = f.read()
+    os.unlink(dst)
+    return Message.parse(entry, data)
+
+
+def _entries(box: str) -> Optional[list]:
+    """A mailbox's messages, oldest first; None if the name is dead."""
+    try:
+        return sorted(e for e in os.listdir(box) if not e.startswith("."))
+    except FileNotFoundError:
+        return None
+
+
 def receive(name: Optional[str] = None, timeout: Optional[float] = None,
-            poll: float = 0.05) -> Optional[Message]:
-    """The next message on a name I hold, mine by default.  Claims it by
-    renaming it into my mailbox, so two readers never take one message.
-    Returns None when the time is up, or when the name is dead."""
+            poll: float = 0.05, match: Optional[Callable[[Message], bool]] = None) -> Optional[Message]:
+    """The next message on a name I hold, mine by default; with match, the
+    next one match accepts.  Returns None when the time is up, or when
+    the name is dead."""
     box = mailbox(name)
-    mine = mailbox()
     deadline = None if timeout is None else time.monotonic() + timeout
     while True:
-        try:
-            entries = sorted(e for e in os.listdir(box) if not e.startswith("."))
-        except FileNotFoundError:
+        entries = _entries(box)
+        if entries is None:
             return None
         for e in entries:
-            src = os.path.join(box, e)
-            dst = os.path.join(mine, ".claimed-%d-%s" % (os.getpid(), e))
-            try:
-                os.rename(src, dst)
-            except FileNotFoundError:
-                continue                # someone else took it
-            with open(dst, "rb") as f:
-                data = f.read()
-            os.unlink(dst)
-            return Message.parse(e, data)
+            m = _claim(box, e, match)
+            if m is not None:
+                return m
         if deadline is not None and time.monotonic() >= deadline:
             return None
         time.sleep(poll)
+
+
+def select(names: Sequence[str], timeout: Optional[float] = None, poll: float = 0.05,
+           match: Optional[Callable[[Message], bool]] = None) -> Optional[Tuple[str, Message]]:
+    """The next message on any of several names I hold: input-guarded
+    choice.  Returns (name, message), or None when the time is up or
+    every name is dead.  Names are tried in turn from a rotating start,
+    so none starves; the claim is the commit, so two selectors never
+    take one message."""
+    boxes = [(n, mailbox(n)) for n in names]
+    deadline = None if timeout is None else time.monotonic() + timeout
+    start = 0
+    while True:
+        alive = False
+        for i in range(len(boxes)):
+            n, box = boxes[(start + i) % len(boxes)]
+            entries = _entries(box)
+            if entries is None:
+                continue
+            alive = True
+            for e in entries:
+                m = _claim(box, e, match)
+                if m is not None:
+                    return n, m
+        if not alive or (deadline is not None and time.monotonic() >= deadline):
+            return None
+        start += 1
+        time.sleep(poll)
+
+
+def call(name: str, message: Union[bytes, str], timeout: Optional[float] = None,
+         **headers: str) -> Optional[Message]:
+    """Send to a name and wait for the answer: a rendezvous, or a request.
+    The answer is the first message on my name whose re: header names
+    what the send returned (the message's name; for an actor, its run's
+    name), which is what reply() sets.  None when the time is up."""
+    tag = send(name, message, **headers)
+    return receive(timeout=timeout, match=lambda m: m.headers.get("re") == tag)
+
+
+def reply(message: Optional[Message], answer: Union[bytes, str], **headers: str) -> str:
+    """Answer a message: to its sender, marked re: its name, which is what
+    the sender's call() waits for.  An actor answering its stdin passes
+    None: the answer goes to its parent, marked re: the actor's run."""
+    if message is None:
+        return send(parent(), answer, re=self(), **headers)
+    return send(message.sender, answer, re=message.name, **headers)
 
 
 # ---- command line -------------------------------------------------------------

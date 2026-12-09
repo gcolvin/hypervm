@@ -276,6 +276,37 @@ print(json.dumps([a.budget["wall"] <= 3, a.budget["cpu"], a.budget["procs"], b.b
 check("budget: a child cannot outlive its parent, and asks are clamped", "[true, 2, 32, 18, 0, true]", r.stdout.strip() or r.stderr)
 r = vm.run("import time; time.sleep(5)", budget={"wall": 1})
 check("budget: an outer request may ask for less", (1, True), (r.budget.get("wall"), r.timed_out))
+
+# the calculi (DESIGN.md Appendix B): choice across names, a rendezvous,
+# an actor answering a call, and a barrier
+r = vm.run("""import hypervm
+me = hypervm.self()
+chan = hypervm.spawn("import time; time.sleep(1.5)")              # a second channel I hold: a sleeper's mailbox
+hypervm.spawn("import hypervm, time\\ntime.sleep(0.3); hypervm.send(%r, 'a')" % me)
+hypervm.spawn("import hypervm, time\\ntime.sleep(0.1); hypervm.send(%r, 'b')" % chan.name)
+got = [hypervm.select([me, chan.name], timeout=2) for _ in range(2)]
+print([("me" if n == me else "chan", m.text) for n, m in got])
+server = hypervm.spawn("import hypervm\\nm = hypervm.receive(timeout=2)\\nhypervm.reply(m, m.text.upper())")
+print(hypervm.call(server.name, "ping", timeout=2).text)
+""")
+lines = r.stdout.strip().split("\n")
+check("calculi: select is input-guarded choice across names", "[('chan', 'b'), ('me', 'a')]", lines[0] if lines else r.stderr)
+check("calculi: call and reply are a rendezvous", "PING", lines[1] if len(lines) > 1 else r.stderr)
+ident2 = mint()
+vm.put('import sys, hypervm\nhypervm.reply(None, "pong " + sys.stdin.read().strip())\n', identity=ident2)
+r = vm.run("import hypervm\nm = hypervm.call(%r, 'x', timeout=2)\nprint(m.text if m else None)" % ident2)
+check("calculi: an actor answers a call", "pong x", r.stdout.strip() or r.stderr)
+r = vm.run("""import hypervm, time
+coord = hypervm.spawn("import hypervm\\nn = int(hypervm.receive(timeout=2).text)\\nwaiting = [hypervm.receive(timeout=2) for _ in range(n)]\\nfor m in waiting: hypervm.reply(m, 'go')")
+hypervm.send(coord.name, "3")
+party = "import hypervm, time\\nt = time.monotonic(); m = hypervm.call(%r, 'ready', timeout=2)\\nprint(m.text if m else None, time.monotonic() - t)"
+kids = [hypervm.spawn(party % coord.name) for _ in range(2)]
+time.sleep(0.6)
+kids.append(hypervm.spawn(party % coord.name))
+outs = [k.result().stdout.split() for k in kids]
+print(sorted(o[0] for o in outs), min(float(o[1]) for o in outs[:2]) >= 0.5)
+""")
+check("calculi: a barrier holds the early until the last arrives", "['go', 'go', 'go'] True", r.stdout.strip() or r.stderr)
 sys.exit(fails)
 PY
 nfails=$?

@@ -238,7 +238,7 @@ later, by me or by whoever the company sends.  Read in this order:
 README (what it is and how to run it), PROTOCOL.md (the contract),
 DESIGN.md (why it is shaped this way), this file (the history).
 
-What exists and is verified, all by `make test`, 73 cases, on Linux as
+What exists and is verified, all by `make test`, 77 cases, on Linux as
 root with programs as `nobody`, on Linux as one unprivileged user, and
 on macOS:
 
@@ -246,7 +246,8 @@ on macOS:
   self-names, identities), mailboxes, `from`, `self`, budgets that
   divide, the Result with `self`, `children` and `budget`.
 - `hyper-python` with the runtime library (`client/hypervm.py`:
-  `self`, `parent`, `run`, `spawn`, `send`, `receive`).
+  `self`, `parent`, `run`, `spawn`, `send`, `receive`, and for the
+  calculi `select`, `call`, `reply`; DESIGN.md Appendix B).
 - `hyper-rust`: native, walled (no std, no unsafe, the runtime in
   `rust/hypervm.rs` as the only door), cached by source hash.
 - `hyper-wasm`: metered (fuel from the budget, memory capped), cached

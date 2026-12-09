@@ -676,3 +676,75 @@ Nothing in `vmexec.c` knows which model a program follows.  The
 runtime library may offer both idioms; the choice lives in the
 program's text.  The node is below both models, which is also where
 the limits live, and neither model has limits.
+
+## Appendix B: the π and CSP readings
+
+*The library's `select`, `call` and `reply` are built; the barrier is a
+pattern.  `test/smoke.sh` "calculi".*
+
+### π
+
+hypervm is an asynchronous π-calculus (Honda and Tokoro 1991; Boudol
+1992) with owned channels and a little more.
+
+| π                        | hypervm |
+|--------------------------|---------|
+| `x̄⟨z⟩`, output           | `send(x, z)`.  It does not block: the asynchronous variant. |
+| `x(y).P`, input          | `receive(x)`: one message, claimed atomically.  Receivers on one name compete, and each message goes to one of them. |
+| name passing, scope extrusion | a name is a string in a body, and a received name is usable at once: the capability is the string. |
+| `ν`, restriction         | `mint()`, or the name `spawn` gives.  Hiding is not passing the name. |
+| `P \| Q`                 | `spawn`. |
+| `!x(y).P`, replication   | an identity: each send runs a fresh copy of P.  Or a run that loops on `receive`. |
+| `[x = y]`, match         | string equality. |
+| synchronous output       | the standard encoding: send with `from`, wait for the ack in your own mailbox.  `call` and `reply`. |
+| `x(y).P + z(w).Q`, input-guarded sum | `select([x, z])`: a scan across the mailboxes you hold with a claim on the first message found.  Race-free, because the claim is the commit. |
+| mixed sum, output guards | not uniformly encodable in asynchronous π (Palamidessi 1997), and no distributed system has it for free.  Doable with lock mailboxes, a token claimed and returned, because the claim is a test-and-set. |
+
+Beyond π: budgets; and a hash is a quoted program that can be sent and
+run, which is rho's reflection.  The one discipline π does not impose:
+a mailbox is a run's, so a channel lives as long as the run that made
+it.  Make the receiver first, then send.
+
+### CSP
+
+CSP (Hoare 1978, 1985) is synchronous and unbuffered; hypervm is
+buffered.  The encodings are the ones occam and JCSP use.
+
+| CSP                       | hypervm |
+|---------------------------|---------|
+| an event on a channel     | send and ack: `call` on one side, `reply` on the other.  The sender cannot go on until the receiver took the message, which is what the rendezvous means; the buffer between them is invisible to both. |
+| external choice `□`       | `select`, on inputs.  Output guards are the mixed-sum problem above: occam dropped them, JCSP never had them, Go has them because its channels share one lock order in one address space. |
+| interface parallel `P ‖_A Q`, several parties on one event | a barrier: a coordinator run whose mailbox collects "ready" and answers "go" to each.  A pattern, below. |
+| hiding `\A`               | not passing the name.  Hiding and restriction are the same thing here, which is the π reading of CSP. |
+| point-to-point channels   | the reader's mailbox. |
+| shared channels           | several runs holding one name. |
+| sequence, recursion, internal choice | the program. |
+| traces                    | every message is a file with an arrival-ordered name; the trace is on disk. |
+
+The barrier, as a program:
+
+```python
+import hypervm
+n = int(hypervm.receive().text)                    # how many parties
+waiting = [hypervm.receive() for _ in range(n)]    # "ready" from each
+for m in waiting:
+    hypervm.reply(m, "go")                         # releases each party's call()
+```
+
+A party is `hypervm.call(barrier, "ready")`, which returns when the
+last has arrived.
+
+### Granularity
+
+A hypervm process is an OS process with a budget, and a message is a
+file, so an event costs a write and a rename, around a millisecond.  A
+system of ten thousand small processes keeps most of them inside one
+run, as coroutines or goroutines, and uses the node's names where the
+unit of trust, failure or budget changes.  The calculus is the same at
+both levels, which was the claim of section 1; the node is the level
+where the walls are.  Across nodes the encodings do not change (section
+12), once names resolve to carriers.
+
+One node-level question is left open: whether a mailbox may outlive its
+run, for CSP's static channel networks.  Leave it until a real system
+asks.
